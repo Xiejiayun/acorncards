@@ -6,6 +6,10 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Download,
+  ExternalLink,
+  Eye,
+  FileText,
   History,
   ImageIcon,
   ListPlus,
@@ -23,6 +27,9 @@ import {
   type PhonicsSyllable,
 } from "@/lib/phonics/schema";
 import type { BatchImageJobState } from "@/lib/ai/imageService";
+import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
+import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
+import type { ExportResult } from "@/lib/export/playwrightExporter";
 
 export interface WorkbenchCard {
   id: string;
@@ -120,6 +127,9 @@ export function ProjectWorkbench({
   const [generatingCardId, setGeneratingCardId] = useState<string | null>(null);
   const [batchJob, setBatchJob] = useState<BatchImageJobState | null>(null);
   const [startingBatch, setStartingBatch] = useState(false);
+  const [exportingType, setExportingType] = useState<string | null>(null);
+  const [lastExport, setLastExport] = useState<ExportResult | null>(null);
+  const [showCanvasGallery, setShowCanvasGallery] = useState(true);
 
   const verifiedCount = cards.filter((c) => c.ipaVerified).length;
   const illustratedCount = cards.filter((c) => Boolean(c.activeImageId)).length;
@@ -230,6 +240,44 @@ export function ProjectWorkbench({
           prev.map((c) => (c.id === cardId ? data.card! : c))
         );
       }
+    }
+  }
+
+  async function handleExport(
+    format: "xhs_png" | "a4_pdf",
+    pdfMode: "single" | "duplex" = "single"
+  ) {
+    const key = format === "xhs_png" ? "xhs_png" : `a4_pdf_${pdfMode}`;
+    setExportingType(key);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/projects/${project.id}/export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format, pdfMode }),
+      });
+      const data = (await res.json()) as {
+        result?: ExportResult;
+        error?: string;
+      };
+      if (!res.ok || !data.result) {
+        throw new Error(data.error || "导出失败");
+      }
+      setLastExport(data.result);
+      setBanner({
+        tone: "success",
+        text:
+          format === "xhs_png"
+            ? `已导出 ${data.result.files.length} 张小红书 3:4 高清 PNG（1242×1656 px）至本地目录：${data.result.outputDir}`
+            : `已导出 A4 打印 PDF（${pdfMode === "duplex" ? "正反双面版" : "四宫格单面版"}）至本地目录：${data.result.outputDir}`,
+      });
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "导出失败",
+      });
+    } finally {
+      setExportingType(null);
     }
   }
 
@@ -562,6 +610,147 @@ export function ProjectWorkbench({
                   </span>
                 ))}
               </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Step 3: Live Visual Canvas Preview & Playwright Export */}
+      {cards.length > 0 && (
+        <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-acorn-brown">
+                <Download className="h-4 w-4 text-coral-red" />
+                步骤 3：统一画布实时预览 & Playwright 一键导出成品包
+              </h2>
+              <p className="mt-1 text-xs text-misty-gray">
+                Web 预览、小红书 3:4 PNG（1242×1656）与 A4 打印 PDF 共享同一套{" "}
+                <code>&lt;WordCardCanvas /&gt;</code> 组件，所见即所得。
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCanvasGallery((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 text-xs font-medium text-acorn-brown hover:bg-cream-border/50"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {showCanvasGallery ? "收起实时画布预览" : "展开实时画布预览"}
+            </button>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={exportingType !== null}
+              onClick={() => handleExport("xhs_png")}
+              className="inline-flex items-center gap-2 rounded-xl bg-coral-red px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90 disabled:opacity-60"
+            >
+              {exportingType === "xhs_png" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ImageIcon className="h-3.5 w-3.5" />
+              )}
+              {exportingType === "xhs_png"
+                ? "正在渲染小红书 PNG..."
+                : "一键导出小红书 3:4 PNG 组图"}
+            </button>
+
+            <button
+              type="button"
+              disabled={exportingType !== null}
+              onClick={() => handleExport("a4_pdf", "single")}
+              className="inline-flex items-center gap-2 rounded-xl bg-acorn-brown px-4 py-2.5 text-xs font-semibold text-cream-paper shadow-xs transition-colors hover:bg-acorn-brown-light disabled:opacity-60"
+            >
+              {exportingType === "a4_pdf_single" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileText className="h-3.5 w-3.5" />
+              )}
+              {exportingType === "a4_pdf_single"
+                ? "正在生成 A4 PDF..."
+                : "导出 A4 四宫格打印 PDF"}
+            </button>
+
+            <button
+              type="button"
+              disabled={exportingType !== null}
+              onClick={() => handleExport("a4_pdf", "duplex")}
+              className="inline-flex items-center gap-2 rounded-xl border border-acorn-brown/40 bg-cream-paper px-4 py-2.5 text-xs font-semibold text-acorn-brown transition-colors hover:bg-cream-border/50 disabled:opacity-60"
+            >
+              {exportingType === "a4_pdf_duplex" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileText className="h-3.5 w-3.5" />
+              )}
+              导出 A4 双面闪卡 PDF（正面猜词/背面拼读）
+            </button>
+
+            <a
+              href={`/render/pdf/${project.id}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-xl border border-cream-border px-3 py-2 text-xs text-misty-gray hover:text-acorn-brown"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              新窗口预览 A4 排版
+            </a>
+          </div>
+
+          {lastExport && (
+            <div className="mt-4 rounded-2xl border border-forest-green/30 bg-forest-green-soft/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-forest-green">
+                <span>
+                  导出完成：{lastExport.files.length} 个文件（本地路径：
+                  {lastExport.outputDir}）
+                </span>
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {lastExport.files.map((file) => (
+                  <a
+                    key={file.relativePath}
+                    href={file.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-forest-green/30 bg-white px-3 py-1 text-xs font-medium text-acorn-brown hover:border-acorn-brown"
+                  >
+                    <Download className="h-3 w-3 text-forest-green" />
+                    {file.name} ({Math.max(1, Math.round(file.sizeBytes / 1024))} KB)
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {showCanvasGallery && (
+            <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {cards.map((card, idx) => (
+                <div key={`canvas-${card.id}`} className="space-y-2">
+                  <WordCardCanvas
+                    card={mapCardRecordToCanvasData(card)}
+                    topic={project.topic}
+                    accent={project.accent === "UK" ? "UK" : "US"}
+                    watermarkText={project.watermarkText}
+                    cardIndex={idx}
+                    totalCards={cards.length}
+                    variant="preview"
+                  />
+                  <div className="flex items-center justify-between px-1 text-[11px] text-misty-gray">
+                    <span className="font-phonics font-semibold text-acorn-brown">
+                      #{idx + 1} {card.word}
+                    </span>
+                    <a
+                      href={`/render/xhs/${card.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 hover:text-acorn-brown"
+                    >
+                      打开 3:4 渲染页
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </section>
