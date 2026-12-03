@@ -1,0 +1,78 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { ensureDefaultStylePreset, prisma } from "@/lib/db/prisma";
+import { slugify } from "@/lib/paths";
+import { getAppSettings } from "@/lib/ai/settings";
+
+const CreateProjectSchema = z.object({
+  title: z.string().trim().min(1, "请输入项目标题"),
+  topic: z.string().trim().min(1, "请输入启蒙主题"),
+  accent: z.enum(["US", "UK"]).optional(),
+  watermarkText: z.string().trim().optional(),
+  stylePresetId: z.string().trim().optional(),
+});
+
+export async function GET() {
+  const projects = await prisma.project.findMany({
+    include: {
+      stylePreset: true,
+      _count: {
+        select: {
+          cards: true,
+          exportJobs: true,
+        },
+      },
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  return NextResponse.json({ projects });
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const parsed = CreateProjectSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || "参数无效" },
+        { status: 400 }
+      );
+    }
+
+    const settings = await getAppSettings();
+    const defaultPreset = await ensureDefaultStylePreset();
+    const stylePresetId = parsed.data.stylePresetId || defaultPreset.id;
+
+    const baseSlug = slugify(parsed.data.title || parsed.data.topic);
+    let slug = baseSlug;
+    let suffix = 1;
+    while (await prisma.project.findUnique({ where: { slug } })) {
+      slug = `${baseSlug}-${suffix++}`;
+    }
+
+    const project = await prisma.project.create({
+      data: {
+        title: parsed.data.title,
+        topic: parsed.data.topic,
+        slug,
+        accent: parsed.data.accent ?? settings.defaultAccent,
+        watermarkText:
+          parsed.data.watermarkText?.trim() || settings.defaultWatermark,
+        stylePresetId,
+      },
+      include: {
+        stylePreset: true,
+        _count: { select: { cards: true, exportJobs: true } },
+      },
+    });
+
+    return NextResponse.json({ project }, { status: 201 });
+  } catch (error) {
+    console.error("POST /api/projects error:", error);
+    return NextResponse.json(
+      { error: "创建项目失败" },
+      { status: 500 }
+    );
+  }
+}

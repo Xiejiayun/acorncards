@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BookOpen, FolderKanban, Palette, Sparkles } from "lucide-react";
 import { ensureDefaultStylePreset, prisma } from "@/lib/db/prisma";
+import { CreateProjectForm } from "@/components/studio/CreateProjectForm";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,10 @@ export default async function DashboardPage() {
               画风预设与模型设置
             </Link>
           </div>
+        </div>
+
+        <div className="mt-5">
+          <CreateProjectForm />
         </div>
 
         <div className="mt-6 grid gap-3 border-t border-cream-border pt-6 sm:grid-cols-3">
