@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { StudioNav } from "@/components/layout/StudioNav";
 
 export const metadata: Metadata = {
   title: "AcornCards 橡果词卡 — 英语启蒙词卡工作台",
@@ -16,8 +15,7 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body className="min-h-screen bg-cream-paper text-ink-brown">
-        <StudioNav />
-        <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
+        {children}
       </body>
     </html>
   );

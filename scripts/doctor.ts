@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import {
@@ -90,22 +89,24 @@ async function runDoctor() {
     await prisma.$disconnect();
   }
 
-  // 6. Playwright availability
-  const require = createRequire(import.meta.url);
+  // 6. Playwright headless browser availability
   try {
-    require.resolve("playwright");
+    const { launchHeadlessBrowser } = await import(
+      "../src/lib/export/playwrightExporter"
+    );
+    const browser = await launchHeadlessBrowser();
+    const version = browser.version();
+    await browser.close();
     results.push({
-      name: "Playwright",
+      name: "Playwright Chromium",
       ok: true,
-      optional: true,
-      detail: "Installed",
+      detail: `Headless browser ready (v${version})`,
     });
-  } catch {
+  } catch (error) {
     results.push({
-      name: "Playwright",
+      name: "Playwright Chromium",
       ok: false,
-      optional: true,
-      detail: "Not installed yet (added in Phase 1 Task 4)",
+      detail: error instanceof Error ? error.message : String(error),
     });
   }
 
