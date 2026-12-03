@@ -1,0 +1,119 @@
+import { prisma } from "@/lib/db/prisma";
+import { DEFAULT_WATERMARK_TEXT } from "@/lib/theme/tokens";
+
+export type LLMProviderType = "openai-compatible" | "gemini-native";
+export type ImageProviderType =
+  | "openai-compatible"
+  | "gemini-native"
+  | "openai-chat-image";
+
+export interface AppSettingsData {
+  llmProvider: LLMProviderType;
+  llmBaseUrl: string;
+  llmApiKey: string;
+  llmModel: string;
+
+  imageProvider: ImageProviderType;
+  imageBaseUrl: string;
+  imageApiKey: string;
+  imageModel: string;
+
+  defaultAccent: "US" | "UK";
+  defaultWatermark: string;
+}
+
+const SETTING_KEYS = [
+  "llmProvider",
+  "llmBaseUrl",
+  "llmApiKey",
+  "llmModel",
+  "imageProvider",
+  "imageBaseUrl",
+  "imageApiKey",
+  "imageModel",
+  "defaultAccent",
+  "defaultWatermark",
+] as const;
+
+export function getEnvDefaultSettings(): AppSettingsData {
+  const hasGeminiOnly =
+    Boolean(process.env.GEMINI_API_KEY) && !process.env.OPENAI_API_KEY;
+
+  return {
+    llmProvider: hasGeminiOnly ? "gemini-native" : "openai-compatible",
+    llmBaseUrl: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
+    llmApiKey:
+      (hasGeminiOnly
+        ? process.env.GEMINI_API_KEY
+        : process.env.OPENAI_API_KEY) || "",
+    llmModel:
+      (hasGeminiOnly
+        ? process.env.GEMINI_LLM_MODEL || "gemini-2.5-flash"
+        : process.env.OPENAI_LLM_MODEL || "gpt-4o-mini"),
+
+    imageProvider: hasGeminiOnly ? "gemini-native" : "openai-compatible",
+    imageBaseUrl: process.env.OPENAI_BASE_URL || "https://api.openai.com/v1",
+    imageApiKey:
+      (hasGeminiOnly
+        ? process.env.GEMINI_API_KEY
+        : process.env.OPENAI_API_KEY) || "",
+    imageModel:
+      (hasGeminiOnly
+        ? process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image"
+        : process.env.OPENAI_IMAGE_MODEL || "gpt-image-1"),
+
+    defaultAccent: "US",
+    defaultWatermark: DEFAULT_WATERMARK_TEXT,
+  };
+}
+
+export async function getAppSettings(): Promise<AppSettingsData> {
+  const defaults = getEnvDefaultSettings();
+  const rows = await prisma.appSetting.findMany({
+    where: { key: { in: [...SETTING_KEYS] } },
+  });
+
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+
+  return {
+    llmProvider:
+      (map.get("llmProvider") as LLMProviderType | undefined) ||
+      defaults.llmProvider,
+    llmBaseUrl: map.get("llmBaseUrl") ?? defaults.llmBaseUrl,
+    llmApiKey: map.get("llmApiKey") ?? defaults.llmApiKey,
+    llmModel: map.get("llmModel") ?? defaults.llmModel,
+
+    imageProvider:
+      (map.get("imageProvider") as ImageProviderType | undefined) ||
+      defaults.imageProvider,
+    imageBaseUrl: map.get("imageBaseUrl") ?? defaults.imageBaseUrl,
+    imageApiKey: map.get("imageApiKey") ?? defaults.imageApiKey,
+    imageModel: map.get("imageModel") ?? defaults.imageModel,
+
+    defaultAccent:
+      map.get("defaultAccent") === "UK" ? "UK" : defaults.defaultAccent,
+    defaultWatermark:
+      map.get("defaultWatermark") ?? defaults.defaultWatermark,
+  };
+}
+
+export async function updateAppSettings(
+  partial: Partial<AppSettingsData>
+): Promise<AppSettingsData> {
+  const entries = Object.entries(partial).filter(
+    ([key, value]) =>
+      (SETTING_KEYS as readonly string[]).includes(key) && value !== undefined
+  );
+
+  await prisma.$transaction(
+    entries.map(([key, value]) =>
+      prisma.appSetting.upsert({
+        where: { key },
+        update: { value: String(value) },
+        create: { key, value: String(value) },
+      })
+    )
+  );
+
+  return getAppSettings();
+}
