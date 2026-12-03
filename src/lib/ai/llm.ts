@@ -62,7 +62,47 @@ function extractJsonObject(rawText: string): unknown {
   const trimmed = rawText.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : trimmed;
-  return JSON.parse(candidate);
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const start = candidate.indexOf("{");
+    const end = candidate.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      return JSON.parse(candidate.slice(start, end + 1));
+    }
+    throw new Error("LLM response did not contain valid JSON.");
+  }
+}
+
+function extractResponsesApiText(payload: {
+  output_text?: string | null;
+  output?: Array<{
+    type?: string;
+    content?: Array<{ type?: string; text?: string }>;
+  }>;
+}): string {
+  if (typeof payload.output_text === "string" && payload.output_text.trim()) {
+    return payload.output_text;
+  }
+
+  const chunks: string[] = [];
+  for (const item of payload.output ?? []) {
+    for (const part of item.content ?? []) {
+      if (typeof part.text === "string" && part.text.trim()) {
+        chunks.push(part.text);
+      }
+    }
+  }
+  return chunks.join("\n").trim();
+}
+
+function formatLlmError(status: number, errText: string, model: string): Error {
+  if (errText.includes("model_not_supported")) {
+    return new Error(
+      `模型 "${model}" 不被当前接口支持（model_not_supported）。请前往「模型与画风设置」点击「拉取可用模型」选择完整准确的 Model ID。原始错误：${errText.slice(0, 260)}`
+    );
+  }
+  return new Error(`LLM API error (${status}): ${errText.slice(0, 300)}`);
 }
 
 export class OpenAICompatibleLLMProvider implements LLMProvider {
@@ -73,11 +113,54 @@ export class OpenAICompatibleLLMProvider implements LLMProvider {
     private config: { baseUrl: string; apiKey: string; model: string }
   ) {}
 
+  private async callResponsesApi(
+    baseUrl: string,
+    req: LLMGenerateVocabRequest
+  ): Promise<string> {
+    const response = await fetch(`${baseUrl}/responses`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.config.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: this.config.model,
+        instructions: VOCAB_SYSTEM_PROMPT,
+        input: buildUserPrompt(req),
+      }),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      throw formatLlmError(response.status, errText, this.config.model);
+    }
+
+    const payload = (await response.json()) as {
+      output_text?: string | null;
+      output?: Array<{
+        type?: string;
+        content?: Array<{ type?: string; text?: string }>;
+      }>;
+    };
+
+    const text = extractResponsesApiText(payload);
+    if (!text) {
+      throw new Error("LLM /responses endpoint returned an empty response.");
+    }
+    return text;
+  }
+
   async generateVocab(
     req: LLMGenerateVocabRequest
   ): Promise<LLMGenerateVocabResult> {
-    const endpoint = `${this.config.baseUrl.replace(/\/+$/, "")}/chat/completions`;
-    const response = await fetch(endpoint, {
+    const baseUrl = this.config.baseUrl.replace(/\/+$/, "");
+    const chatEndpoint = `${baseUrl}/chat/completions`;
+    const messages = [
+      { role: "system", content: VOCAB_SYSTEM_PROMPT },
+      { role: "user", content: buildUserPrompt(req) },
+    ];
+
+    let response = await fetch(chatEndpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -87,24 +170,53 @@ export class OpenAICompatibleLLMProvider implements LLMProvider {
         model: this.config.model,
         temperature: 0.4,
         response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: VOCAB_SYSTEM_PROMPT },
-          { role: "user", content: buildUserPrompt(req) },
-        ],
+        messages,
       }),
     });
 
+    let content: string | undefined;
+
     if (!response.ok) {
       const errText = await response.text().catch(() => "");
-      throw new Error(
-        `LLM API error (${response.status}): ${errText.slice(0, 300)}`
-      );
+      const needsResponsesApi =
+        errText.includes("unsupported_api_for_model") ||
+        errText.includes("/chat/completions") ||
+        errText.includes("v1/responses");
+
+      if (needsResponsesApi) {
+        content = await this.callResponsesApi(baseUrl, req);
+      } else if (
+        response.status === 400 &&
+        (errText.includes("response_format") || errText.includes("temperature"))
+      ) {
+        // Retry without optional parameters rejected by reasoning/custom models
+        response = await fetch(chatEndpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${this.config.apiKey}`,
+          },
+          body: JSON.stringify({
+            model: this.config.model,
+            messages,
+          }),
+        });
+        if (!response.ok) {
+          const retryErr = await response.text().catch(() => "");
+          throw formatLlmError(response.status, retryErr, this.config.model);
+        }
+      } else {
+        throw formatLlmError(response.status, errText, this.config.model);
+      }
     }
 
-    const payload = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const content = payload.choices?.[0]?.message?.content;
+    if (content === undefined) {
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      content = payload.choices?.[0]?.message?.content;
+    }
+
     if (!content) {
       throw new Error("LLM returned an empty response.");
     }
