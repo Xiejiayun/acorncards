@@ -6,6 +6,7 @@ const UpdateProjectSchema = z.object({
   title: z.string().trim().min(1).optional(),
   topic: z.string().trim().min(1).optional(),
   accent: z.enum(["US", "UK"]).optional(),
+  cardTemplate: z.enum(["storybook", "botanical", "meadow"]).optional(),
   watermarkText: z.string().trim().optional(),
   stylePresetId: z.string().trim().optional(),
 });

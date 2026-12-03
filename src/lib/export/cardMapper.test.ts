@@ -4,6 +4,10 @@ import {
   mapCardRecordToCanvasData,
   mirrorGridForDuplexBack,
 } from "@/lib/export/cardMapper";
+import {
+  CARD_TEMPLATES,
+  normalizeCardTemplate,
+} from "@/lib/theme/cardTemplates";
 
 describe("Card Mapper & A4 Print Grid Layout", () => {
   it("maps CardItem record with active image selection to WordCardData", () => {
@@ -66,5 +70,17 @@ describe("Card Mapper & A4 Print Grid Layout", () => {
       null,
       null,
     ]);
+  });
+
+  it("normalizes signature card templates safely with storybook fallback", () => {
+    expect(CARD_TEMPLATES.map((t) => t.id)).toEqual([
+      "storybook",
+      "botanical",
+      "meadow",
+    ]);
+    expect(normalizeCardTemplate("botanical")).toBe("botanical");
+    expect(normalizeCardTemplate("meadow")).toBe("meadow");
+    expect(normalizeCardTemplate("unknown")).toBe("storybook");
+    expect(normalizeCardTemplate(undefined)).toBe("storybook");
   });
 });

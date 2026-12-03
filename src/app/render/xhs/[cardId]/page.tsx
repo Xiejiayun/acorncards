@@ -2,15 +2,19 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db/prisma";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
+import { normalizeCardTemplate } from "@/lib/theme/cardTemplates";
 
 export const dynamic = "force-dynamic";
 
 export default async function RenderXhsCardPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ cardId: string }>;
+  searchParams: Promise<{ template?: string }>;
 }) {
   const { cardId } = await params;
+  const { template: queryTemplate } = await searchParams;
 
   const card = await prisma.cardItem.findUnique({
     where: { id: cardId },
@@ -31,6 +35,10 @@ export default async function RenderXhsCardPage({
     notFound();
   }
 
+  const activeTemplate = normalizeCardTemplate(
+    queryTemplate ?? card.project.cardTemplate
+  );
+
   const cardIndex = card.project.cards.findIndex((c) => c.id === card.id);
   const totalCards = card.project.cards.length;
   const accent = card.project.accent === "UK" ? "UK" : "US";
@@ -49,6 +57,7 @@ export default async function RenderXhsCardPage({
         totalCards={totalCards}
         variant="xhs"
         face="full"
+        template={activeTemplate}
       />
     </div>
   );
