@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildWatercolorPrompt,
   GeminiNativeImageProvider,
+  type HttpApiError,
   OpenAIChatImageProvider,
   OpenAICompatibleImageProvider,
+  parseRetryAfterMs,
 } from "@/lib/ai/image";
 import { DEFAULT_WARM_WATERCOLOR_PRESET } from "@/lib/theme/tokens";
 
@@ -133,5 +135,40 @@ describe("Pluggable Image Providers & Prompt Builder", () => {
     expect(result.buffer.equals(Buffer.from(TINY_PNG_BASE64, "base64"))).toBe(
       true
     );
+  });
+
+  it("parses Retry-After headers and attaches status & retryAfterMs on 429 errors", async () => {
+    expect(parseRetryAfterMs("12")).toBe(12000);
+    expect(parseRetryAfterMs("0")).toBe(0);
+    expect(parseRetryAfterMs(null)).toBeUndefined();
+
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "rate limited" } }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": "8" },
+      })
+    );
+    vi.stubGlobal("fetch", mockFetch);
+
+    const provider = new OpenAICompatibleImageProvider({
+      baseUrl: "https://relay.example.com/v1",
+      apiKey: "test-key",
+      model: "gpt-image-2.5-flare",
+    });
+
+    let caught: HttpApiError | null = null;
+    try {
+      await provider.generate({
+        prompt: "a banana",
+        aspectRatio: "1:1",
+        stylePresetId: "default",
+      });
+    } catch (err) {
+      caught = err as HttpApiError;
+    }
+
+    expect(caught).not.toBeNull();
+    expect(caught?.status).toBe(429);
+    expect(caught?.retryAfterMs).toBe(8000);
   });
 });

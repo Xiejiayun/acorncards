@@ -126,6 +126,7 @@ export function ProjectWorkbench({
   const [savingCardId, setSavingCardId] = useState<string | null>(null);
   const [generatingCardId, setGeneratingCardId] = useState<string | null>(null);
   const [batchJob, setBatchJob] = useState<BatchImageJobState | null>(null);
+  const [batchConcurrency, setBatchConcurrency] = useState<1 | 2 | 3>(1);
   const [startingBatch, setStartingBatch] = useState(false);
   const [exportingType, setExportingType] = useState<string | null>(null);
   const [lastExport, setLastExport] = useState<ExportResult | null>(null);
@@ -133,6 +134,7 @@ export function ProjectWorkbench({
 
   const verifiedCount = cards.filter((c) => c.ipaVerified).length;
   const illustratedCount = cards.filter((c) => Boolean(c.activeImageId)).length;
+  const failedCards = cards.filter((c) => c.status === "error");
 
   async function refreshProjectCards() {
     const res = await fetch(`/api/projects/${project.id}`);
@@ -160,14 +162,22 @@ export function ProjectWorkbench({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [batchJob?.jobId, batchJob?.done, project.id]);
 
-  async function handleStartBatchImages(onlyMissing: boolean) {
+  async function handleStartBatchImages(options: {
+    onlyMissing?: boolean;
+    cardIds?: string[];
+  }) {
     setStartingBatch(true);
     setBanner(null);
     try {
       const res = await fetch(`/api/projects/${project.id}/generate-images`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ onlyMissing, concurrency: 2 }),
+        body: JSON.stringify({
+          onlyMissing: options.onlyMissing ?? true,
+          cardIds: options.cardIds,
+          concurrency: batchConcurrency,
+          interItemDelayMs: 800,
+        }),
       });
       const data = (await res.json()) as {
         job?: BatchImageJobState;
@@ -179,7 +189,7 @@ export function ProjectWorkbench({
       setBatchJob(data.job);
       setBanner({
         tone: "info",
-        text: `已启动批量绘本水彩生图队列（共 ${data.job.total} 张，并发度 2，自动注入温暖水彩画风约束）。`,
+        text: `已启动批量绘本水彩生图队列（共 ${data.job.total} 张，并发度 ${data.job.concurrency}，含 Retry-After 智能退避重试）。`,
       });
     } catch (err) {
       setBanner({
@@ -527,10 +537,46 @@ export function ProjectWorkbench({
                 步骤 2：批量生成绘本水彩插画（并发队列 + 历史版本保留）
               </h2>
               <p className="mt-1 text-xs text-misty-gray">
-                自动拼接「{project.stylePreset.name}」画风前缀与严格无字约束，并发度限制为 2，单张可随时重绘并切换历史版本。
+                自动拼接「{project.stylePreset.name}」画风前缀与严格无字约束，默认串行（并发度 1）以防接口限流，支持 429 Retry-After 自动退避与单卡历史版本切换。
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-2.5 py-1.5 text-xs">
+                <span className="text-misty-gray">并发度</span>
+                {([1, 2, 3] as const).map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    disabled={startingBatch || (batchJob !== null && !batchJob.done)}
+                    onClick={() => setBatchConcurrency(level)}
+                    className={`rounded-lg px-2 py-0.5 font-semibold transition-colors ${
+                      batchConcurrency === level
+                        ? "bg-acorn-brown text-cream-paper"
+                        : "text-ink-brown hover:bg-cream-border/50"
+                    }`}
+                  >
+                    {level === 1 ? "1 (推荐)" : String(level)}
+                  </button>
+                ))}
+              </div>
+              {failedCards.length > 0 && (
+                <button
+                  type="button"
+                  disabled={
+                    startingBatch || (batchJob !== null && !batchJob.done)
+                  }
+                  onClick={() =>
+                    handleStartBatchImages({
+                      cardIds: failedCards.map((c) => c.id),
+                      onlyMissing: false,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-coral-red px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  仅重试失败词卡 ({failedCards.length})
+                </button>
+              )}
               <button
                 type="button"
                 disabled={
@@ -538,7 +584,7 @@ export function ProjectWorkbench({
                   (batchJob !== null && !batchJob.done) ||
                   illustratedCount === cards.length
                 }
-                onClick={() => handleStartBatchImages(true)}
+                onClick={() => handleStartBatchImages({ onlyMissing: true })}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-forest-green px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
               >
                 <Wand2 className="h-3.5 w-3.5" />
@@ -549,7 +595,7 @@ export function ProjectWorkbench({
                 disabled={
                   startingBatch || (batchJob !== null && !batchJob.done)
                 }
-                onClick={() => handleStartBatchImages(false)}
+                onClick={() => handleStartBatchImages({ onlyMissing: false })}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2 text-xs font-semibold text-acorn-brown hover:bg-cream-border/50 disabled:opacity-50"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -560,11 +606,11 @@ export function ProjectWorkbench({
 
           {batchJob && (
             <div className="mt-4 rounded-2xl border border-cream-border bg-cream-paper p-4">
-              <div className="flex items-center justify-between text-xs font-semibold text-acorn-brown">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-acorn-brown">
                 <span>
                   {batchJob.done
-                    ? `批量生图已完成：成功 ${batchJob.completed} 张，失败 ${batchJob.failed} 张`
-                    : `正在生成插画：已完成 ${batchJob.completed + batchJob.failed} / ${batchJob.total}`}
+                    ? `批量生图已完成（并发度 ${batchJob.concurrency}）：成功 ${batchJob.completed} 张，失败 ${batchJob.failed} 张`
+                    : `正在生成插画（并发度 ${batchJob.concurrency}）：已完成 ${batchJob.completed + batchJob.failed} / ${batchJob.total}`}
                 </span>
                 <span>
                   {Math.round(
@@ -610,6 +656,44 @@ export function ProjectWorkbench({
                   </span>
                 ))}
               </div>
+
+              {batchJob.items.some((item) => item.status === "failed") && (
+                <div className="mt-3 rounded-xl border border-coral-red/25 bg-coral-red-soft/70 p-3 text-xs text-coral-red">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">失败详情：</span>
+                    {batchJob.done && (
+                      <button
+                        type="button"
+                        disabled={startingBatch}
+                        onClick={() =>
+                          handleStartBatchImages({
+                            cardIds: batchJob.items
+                              .filter((i) => i.status === "failed")
+                              .map((i) => i.cardId),
+                            onlyMissing: false,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-coral-red px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        重试本批失败项
+                      </button>
+                    )}
+                  </div>
+                  <ul className="mt-1.5 space-y-1 text-[11px] leading-relaxed">
+                    {batchJob.items
+                      .filter((item) => item.status === "failed")
+                      .map((item) => (
+                        <li key={`err-${item.cardId}`} className="break-all">
+                          <span className="font-phonics font-bold">
+                            {item.word}
+                          </span>
+                          ：{item.error || "未知错误"}
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
         </section>

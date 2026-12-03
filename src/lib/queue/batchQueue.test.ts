@@ -69,4 +69,36 @@ describe("Bounded-Concurrency Queue & Exponential Backoff", () => {
     expect(results[1].error).toContain("Bad prompt");
     expect(results[2]).toEqual({ index: 2, ok: true, value: "GOOD2" });
   });
+
+  it("respects retryAfterMs on 429 errors and supports interItemDelayMs pacing", async () => {
+    let attempts = 0;
+    const retryStart = Date.now();
+    const res = await withExponentialBackoff(
+      async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          const err = new Error("429 Too Many Requests") as Error & {
+            status?: number;
+            retryAfterMs?: number;
+          };
+          err.status = 429;
+          err.retryAfterMs = 60;
+          throw err;
+        }
+        return "recovered";
+      },
+      { maxRetries: 2, baseDelayMs: 5, maxDelayMs: 500 }
+    );
+    expect(res).toBe("recovered");
+    expect(Date.now() - retryStart).toBeGreaterThanOrEqual(45);
+
+    const paceStart = Date.now();
+    const paced = await runWithConcurrency(
+      [1, 2, 3],
+      async (n) => n,
+      { concurrency: 1, interItemDelayMs: 25, retry: { maxRetries: 0 } }
+    );
+    expect(paced.every((r) => r.ok)).toBe(true);
+    expect(Date.now() - paceStart).toBeGreaterThanOrEqual(40);
+  });
 });

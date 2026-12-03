@@ -1,6 +1,7 @@
 export interface RetryOptions {
   maxRetries?: number;
   baseDelayMs?: number;
+  maxDelayMs?: number;
   shouldRetry?: (error: unknown) => boolean;
 }
 
@@ -18,10 +19,21 @@ export function isRetryableError(error: unknown): boolean {
   return (
     message.includes("429") ||
     message.includes("rate limit") ||
+    message.includes("too many requests") ||
     message.includes("timeout") ||
     message.includes("econnreset") ||
     message.includes("fetch failed")
   );
+}
+
+function getRetryAfterMs(error: unknown): number | undefined {
+  if (error && typeof error === "object" && "retryAfterMs" in error) {
+    const value = (error as { retryAfterMs?: unknown }).retryAfterMs;
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -34,6 +46,7 @@ export async function withExponentialBackoff<T>(
 ): Promise<T> {
   const maxRetries = options.maxRetries ?? 3;
   const baseDelayMs = options.baseDelayMs ?? 1000;
+  const maxDelayMs = options.maxDelayMs ?? 30000;
   const shouldRetry = options.shouldRetry ?? isRetryableError;
 
   let attempt = 0;
@@ -44,7 +57,9 @@ export async function withExponentialBackoff<T>(
       if (attempt >= maxRetries || !shouldRetry(error)) {
         throw error;
       }
-      const delay = baseDelayMs * Math.pow(2, attempt);
+      const exponentialDelay = baseDelayMs * Math.pow(2, attempt);
+      const retryAfterMs = getRetryAfterMs(error) ?? 0;
+      const delay = Math.min(maxDelayMs, Math.max(exponentialDelay, retryAfterMs));
       attempt += 1;
       await sleep(delay);
     }
@@ -63,20 +78,28 @@ export async function runWithConcurrency<TInput, TOutput>(
   worker: (item: TInput, index: number) => Promise<TOutput>,
   options: {
     concurrency?: number;
+    interItemDelayMs?: number;
     retry?: RetryOptions;
     onItemStart?: (item: TInput, index: number) => void;
     onItemFinish?: (result: BatchTaskResult<TOutput>, item: TInput) => void;
   } = {}
 ): Promise<Array<BatchTaskResult<TOutput>>> {
-  const concurrency = Math.max(1, Math.min(options.concurrency ?? 2, 3));
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? 1, 3));
+  const interItemDelayMs = Math.max(0, options.interItemDelayMs ?? 0);
   const results: Array<BatchTaskResult<TOutput>> = new Array(items.length);
   let nextIndex = 0;
 
   async function runWorker() {
+    let handledCount = 0;
     while (true) {
       const current = nextIndex;
       if (current >= items.length) break;
       nextIndex += 1;
+
+      if (handledCount > 0 && interItemDelayMs > 0) {
+        await sleep(interItemDelayMs);
+      }
+      handledCount += 1;
 
       const item = items[current];
       options.onItemStart?.(item, current);

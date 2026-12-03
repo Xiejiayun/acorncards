@@ -20,6 +20,7 @@ export interface BatchImageJobItem {
 export interface BatchImageJobState {
   jobId: string;
   projectId: string;
+  concurrency: number;
   total: number;
   completed: number;
   failed: number;
@@ -116,6 +117,7 @@ export async function startBatchImageGeneration(params: {
   cardIds?: string[];
   onlyMissing?: boolean;
   concurrency?: number;
+  interItemDelayMs?: number;
 }): Promise<BatchImageJobState> {
   // Validate provider credentials upfront so users get immediate feedback
   const settings = await getAppSettings();
@@ -146,10 +148,14 @@ export async function startBatchImageGeneration(params: {
     throw new Error("没有需要生成插画的词卡");
   }
 
+  const concurrency = Math.max(1, Math.min(params.concurrency ?? 1, 3));
+  const interItemDelayMs = Math.max(0, params.interItemDelayMs ?? 800);
+
   const jobId = crypto.randomUUID();
   const state: BatchImageJobState = {
     jobId,
     projectId: project.id,
+    concurrency,
     total: targetCards.length,
     completed: 0,
     failed: 0,
@@ -163,15 +169,16 @@ export async function startBatchImageGeneration(params: {
   };
   batchJobs.set(jobId, state);
 
-  // Fire background bounded-concurrency queue
+  // Fire background bounded-concurrency queue with Retry-After aware backoff
   void runWithConcurrency(
     targetCards,
     async (card) => {
       return generateImageForCard({ cardId: card.id, aspectRatio: "1:1" });
     },
     {
-      concurrency: params.concurrency ?? 2,
-      retry: { maxRetries: 2, baseDelayMs: 1200 },
+      concurrency,
+      interItemDelayMs,
+      retry: { maxRetries: 4, baseDelayMs: 2500, maxDelayMs: 30000 },
       onItemStart: (_card, idx) => {
         state.items[idx].status = "running";
       },
