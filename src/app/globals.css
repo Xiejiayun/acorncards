@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "AcornQuicksand";
+  src: url("/fonts/Quicksand-Variable.ttf") format("truetype");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "AcornIPA";
+  src: url("/fonts/CharisSIL-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "AcornWenKai";
+  src: url("/fonts/LXGWWenKai-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --color-cream-paper: #FDF8F0;
+  --color-cream-card: #FFFDF9;
+  --color-cream-border: #EDE3D4;
+  --color-acorn-brown: #6B4E3D;
+  --color-acorn-brown-light: #8B6B56;
+  --color-forest-green: #6A8E62;
+  --color-forest-green-soft: #EAF2E8;
+  --color-coral-red: #D95D4B;
+  --color-coral-red-soft: #FBECE9;
+  --color-ink-brown: #3E352F;
+  --color-misty-gray: #9E948B;
+
+  --font-phonics: "AcornQuicksand", "Quicksand", "Fredoka", "Nunito", sans-serif;
+  --font-ipa: "AcornIPA", "Charis SIL", "Noto Sans", "Segoe UI", sans-serif;
+  --font-zh: "AcornWenKai", "LXGW WenKai", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background-color: var(--color-cream-paper);
+  color: var(--color-ink-brown);
+  font-family: var(--font-zh);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-phonics {
+  font-family: var(--font-phonics);
+}
+
+.font-ipa {
+  font-family: var(--font-ipa);
+}
+
+.font-zh {
+  font-family: var(--font-zh);
+}
