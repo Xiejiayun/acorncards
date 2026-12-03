@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import {
+  runWithConcurrency,
+  withExponentialBackoff,
+} from "@/lib/queue/batchQueue";
+
+describe("Bounded-Concurrency Queue & Exponential Backoff", () => {
+  it("caps active workers at configured concurrency (max 2)", async () => {
+    let active = 0;
+    let peakActive = 0;
+
+    const results = await runWithConcurrency(
+      [1, 2, 3, 4, 5, 6],
+      async (num) => {
+        active += 1;
+        peakActive = Math.max(peakActive, active);
+        await new Promise((r) => setTimeout(r, 15));
+        active -= 1;
+        return num * 10;
+      },
+      { concurrency: 2, retry: { maxRetries: 0 } }
+    );
+
+    expect(peakActive).toBeLessThanOrEqual(2);
+    expect(results.every((r) => r.ok)).toBe(true);
+    expect(results.map((r) => r.value)).toEqual([10, 20, 30, 40, 50, 60]);
+  });
+
+  it("retries transient 429 errors with exponential backoff and succeeds", async () => {
+    let attempts = 0;
+
+    const value = await withExponentialBackoff(
+      async () => {
+        attempts += 1;
+        if (attempts < 3) {
+          const err = new Error("Rate limited") as Error & { status?: number };
+          err.status = 429;
+          throw err;
+        }
+        return "ok";
+      },
+      { maxRetries: 3, baseDelayMs: 5 }
+    );
+
+    expect(value).toBe("ok");
+    expect(attempts).toBe(3);
+  });
+
+  it("does not retry non-retryable 400 errors and isolates failures per item", async () => {
+    let attemptsOnBadItem = 0;
+
+    const results = await runWithConcurrency(
+      ["good", "bad", "good2"],
+      async (item) => {
+        if (item === "bad") {
+          attemptsOnBadItem += 1;
+          const err = new Error("Bad prompt") as Error & { status?: number };
+          err.status = 400;
+          throw err;
+        }
+        return item.toUpperCase();
+      },
+      { concurrency: 2, retry: { maxRetries: 3, baseDelayMs: 5 } }
+    );
+
+    expect(attemptsOnBadItem).toBe(1);
+    expect(results[0]).toEqual({ index: 0, ok: true, value: "GOOD" });
+    expect(results[1].ok).toBe(false);
+    expect(results[1].error).toContain("Bad prompt");
+    expect(results[2]).toEqual({ index: 2, ok: true, value: "GOOD2" });
+  });
+});
