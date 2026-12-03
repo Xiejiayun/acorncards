@@ -1,23 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  History,
+  ImageIcon,
   ListPlus,
+  Loader2,
   Plus,
   RefreshCw,
   Save,
   Sparkles,
   Trash2,
+  Wand2,
 } from "lucide-react";
 import {
   parsePhonicsJson,
   type PhonicsChunkType,
   type PhonicsSyllable,
 } from "@/lib/phonics/schema";
+import type { BatchImageJobState } from "@/lib/ai/imageService";
 
 export interface WorkbenchCard {
   id: string;
@@ -112,8 +117,121 @@ export function ProjectWorkbench({
   const [newWord, setNewWord] = useState("");
   const [addingWord, setAddingWord] = useState(false);
   const [savingCardId, setSavingCardId] = useState<string | null>(null);
+  const [generatingCardId, setGeneratingCardId] = useState<string | null>(null);
+  const [batchJob, setBatchJob] = useState<BatchImageJobState | null>(null);
+  const [startingBatch, setStartingBatch] = useState(false);
 
   const verifiedCount = cards.filter((c) => c.ipaVerified).length;
+  const illustratedCount = cards.filter((c) => Boolean(c.activeImageId)).length;
+
+  async function refreshProjectCards() {
+    const res = await fetch(`/api/projects/${project.id}`);
+    if (!res.ok) return;
+    const data = (await res.json()) as { project?: WorkbenchProject };
+    if (data.project) {
+      setCards(data.project.cards);
+    }
+  }
+
+  useEffect(() => {
+    if (!batchJob || batchJob.done) return;
+    const timer = setInterval(async () => {
+      const res = await fetch(
+        `/api/projects/${project.id}/generate-images?jobId=${encodeURIComponent(batchJob.jobId)}`
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { job?: BatchImageJobState };
+      if (data.job) {
+        setBatchJob(data.job);
+        await refreshProjectCards();
+      }
+    }, 1800);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batchJob?.jobId, batchJob?.done, project.id]);
+
+  async function handleStartBatchImages(onlyMissing: boolean) {
+    setStartingBatch(true);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/projects/${project.id}/generate-images`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onlyMissing, concurrency: 2 }),
+      });
+      const data = (await res.json()) as {
+        job?: BatchImageJobState;
+        error?: string;
+      };
+      if (!res.ok || !data.job) {
+        throw new Error(data.error || "启动批量生图失败");
+      }
+      setBatchJob(data.job);
+      setBanner({
+        tone: "info",
+        text: `已启动批量绘本水彩生图队列（共 ${data.job.total} 张，并发度 2，自动注入温暖水彩画风约束）。`,
+      });
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "启动批量生图失败",
+      });
+    } finally {
+      setStartingBatch(false);
+    }
+  }
+
+  async function handleGenerateSingleImage(card: WorkbenchCard) {
+    setGeneratingCardId(card.id);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/cards/${card.id}/generate-image`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          promptOverride: card.imagePrompt,
+          aspectRatio: "1:1",
+        }),
+      });
+      const data = (await res.json()) as {
+        card?: WorkbenchCard;
+        error?: string;
+      };
+      if (!res.ok || !data.card) {
+        throw new Error(data.error || "单张生图失败");
+      }
+      setCards((prev) =>
+        prev.map((c) => (c.id === card.id ? data.card! : c))
+      );
+      setBanner({
+        tone: "success",
+        text: `词卡「${card.word}」插画已生成（当前共保留 ${data.card.images.length} 个历史版本，可随时对比切换）。`,
+      });
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "单张生图失败",
+      });
+    } finally {
+      setGeneratingCardId(null);
+    }
+  }
+
+  async function handleSelectImageVersion(cardId: string, imageId: string) {
+    const res = await fetch(`/api/cards/${cardId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activeImageId: imageId, status: "ready" }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { card?: WorkbenchCard };
+      if (data.card) {
+        setCards((prev) =>
+          prev.map((c) => (c.id === cardId ? data.card! : c))
+        );
+      }
+    }
+  }
 
   async function handleAccentToggle(nextAccent: "US" | "UK") {
     if (project.accent === nextAccent) return;
@@ -344,9 +462,110 @@ export function ProjectWorkbench({
             <div className="rounded-xl bg-forest-green-soft px-3.5 py-2 text-xs font-semibold text-forest-green">
               权威音标校验：{verifiedCount} / {cards.length}
             </div>
+            <div className="rounded-xl bg-cream-paper px-3.5 py-2 text-xs font-semibold text-acorn-brown">
+              水彩插画：{illustratedCount} / {cards.length}
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Step 2: Batch Watercolor Illustration Generation */}
+      {cards.length > 0 && (
+        <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-bold text-acorn-brown">
+                <ImageIcon className="h-4 w-4 text-forest-green" />
+                步骤 2：批量生成绘本水彩插画（并发队列 + 历史版本保留）
+              </h2>
+              <p className="mt-1 text-xs text-misty-gray">
+                自动拼接「{project.stylePreset.name}」画风前缀与严格无字约束，并发度限制为 2，单张可随时重绘并切换历史版本。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={
+                  startingBatch ||
+                  (batchJob !== null && !batchJob.done) ||
+                  illustratedCount === cards.length
+                }
+                onClick={() => handleStartBatchImages(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-forest-green px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                批量生成缺失插画 ({cards.length - illustratedCount})
+              </button>
+              <button
+                type="button"
+                disabled={
+                  startingBatch || (batchJob !== null && !batchJob.done)
+                }
+                onClick={() => handleStartBatchImages(false)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2 text-xs font-semibold text-acorn-brown hover:bg-cream-border/50 disabled:opacity-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                全部重新生成
+              </button>
+            </div>
+          </div>
+
+          {batchJob && (
+            <div className="mt-4 rounded-2xl border border-cream-border bg-cream-paper p-4">
+              <div className="flex items-center justify-between text-xs font-semibold text-acorn-brown">
+                <span>
+                  {batchJob.done
+                    ? `批量生图已完成：成功 ${batchJob.completed} 张，失败 ${batchJob.failed} 张`
+                    : `正在生成插画：已完成 ${batchJob.completed + batchJob.failed} / ${batchJob.total}`}
+                </span>
+                <span>
+                  {Math.round(
+                    ((batchJob.completed + batchJob.failed) /
+                      Math.max(1, batchJob.total)) *
+                      100
+                  )}
+                  %
+                </span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-cream-border">
+                <div
+                  className="h-full rounded-full bg-forest-green transition-all duration-300"
+                  style={{
+                    width: `${
+                      ((batchJob.completed + batchJob.failed) /
+                        Math.max(1, batchJob.total)) *
+                      100
+                    }%`,
+                  }}
+                />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {batchJob.items.map((item) => (
+                  <span
+                    key={item.cardId}
+                    title={item.error || item.status}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                      item.status === "done"
+                        ? "bg-forest-green-soft text-forest-green"
+                        : item.status === "failed"
+                          ? "bg-coral-red-soft text-coral-red"
+                          : item.status === "running"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-cream-card text-misty-gray"
+                    }`}
+                  >
+                    {item.status === "running" && (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    )}
+                    {item.word}
+                    {item.status === "failed" ? " (失败)" : ""}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Vocabulary Generator */}
       <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
@@ -740,6 +959,102 @@ export function ProjectWorkbench({
                         }
                         className="mt-1 w-full rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 text-xs text-ink-brown/90"
                       />
+                    </div>
+                  </div>
+
+                  {/* Per-card illustration preview, single regeneration & version history */}
+                  <div className="mt-4 flex flex-col gap-4 border-t border-cream-border pt-4 sm:flex-row sm:items-center">
+                    <div className="relative flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-cream-border bg-cream-paper">
+                      {(() => {
+                        const activeImg =
+                          card.images.find(
+                            (img) => img.id === card.activeImageId
+                          ) ?? card.images[0];
+                        if (!activeImg) {
+                          return (
+                            <span className="px-2 text-center text-[11px] text-misty-gray">
+                              待生成水彩插画
+                            </span>
+                          );
+                        }
+                        return (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={`/api/assets/${activeImg.filePath}`}
+                            alt={card.word}
+                            className="h-full w-full object-contain p-1"
+                            style={{
+                              WebkitMaskImage:
+                                "radial-gradient(circle at center, black 68%, transparent 100%)",
+                              maskImage:
+                                "radial-gradient(circle at center, black 68%, transparent 100%)",
+                            }}
+                          />
+                        );
+                      })()}
+                    </div>
+
+                    <div className="flex-1 space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={generatingCardId === card.id}
+                          onClick={() => handleGenerateSingleImage(card)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-forest-green px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                        >
+                          {generatingCardId === card.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Wand2 className="h-3.5 w-3.5" />
+                          )}
+                          {generatingCardId === card.id
+                            ? "正在绘制水彩插画..."
+                            : card.images.length > 0
+                              ? "单张重绘（保留历史版本）"
+                              : "生成该词卡插画"}
+                        </button>
+                        {card.images.length > 0 && (
+                          <span className="inline-flex items-center gap-1 text-xs text-misty-gray">
+                            <History className="h-3.5 w-3.5" />
+                            共 {card.images.length} 个版本（点击缩略图择优切换）
+                          </span>
+                        )}
+                      </div>
+
+                      {card.images.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {card.images.map((img, vIdx) => {
+                            const isSelected =
+                              img.id ===
+                              (card.activeImageId ?? card.images[0]?.id);
+                            return (
+                              <button
+                                key={img.id}
+                                type="button"
+                                onClick={() =>
+                                  handleSelectImageVersion(card.id, img.id)
+                                }
+                                title={`版本 ${card.images.length - vIdx} · ${img.model}`}
+                                className={`relative h-14 w-14 overflow-hidden rounded-xl border-2 bg-cream-paper transition-all ${
+                                  isSelected
+                                    ? "border-coral-red ring-2 ring-coral-red/25"
+                                    : "border-cream-border opacity-75 hover:opacity-100"
+                                }`}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={`/api/assets/${img.filePath}`}
+                                  alt={`${card.word} v${card.images.length - vIdx}`}
+                                  className="h-full w-full object-cover"
+                                />
+                                <span className="absolute right-0.5 bottom-0.5 rounded bg-ink-brown/75 px-1 text-[9px] text-white">
+                                  v{card.images.length - vIdx}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
