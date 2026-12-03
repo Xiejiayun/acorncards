@@ -9,6 +9,7 @@ import {
 const ExportRequestSchema = z.object({
   format: z.enum(["xhs_png", "a4_pdf"]),
   pdfMode: z.enum(["single", "duplex"]).default("single"),
+  template: z.enum(["storybook", "botanical", "meadow"]).optional(),
 });
 
 export async function GET(
@@ -43,11 +44,16 @@ export async function POST(
 
     const result =
       parsed.data.format === "xhs_png"
-        ? await exportProjectXhsPngs({ projectId: id, baseUrl: origin })
+        ? await exportProjectXhsPngs({
+            projectId: id,
+            baseUrl: origin,
+            template: parsed.data.template,
+          })
         : await exportProjectA4Pdf({
             projectId: id,
             baseUrl: origin,
             mode: parsed.data.pdfMode,
+            template: parsed.data.template,
           });
 
     return NextResponse.json({ result });

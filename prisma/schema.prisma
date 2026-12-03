@@ -25,6 +25,7 @@ model Project {
   slug          String      @unique
   topic         String
   accent        String      @default("US")
+  cardTemplate  String      @default("storybook")
   stylePresetId String
   watermarkText String      @default("@橡果词卡 · AcornCards")
   createdAt     DateTime    @default(now())

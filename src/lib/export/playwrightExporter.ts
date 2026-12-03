@@ -27,7 +27,23 @@ export async function launchHeadlessBrowser(): Promise<Browser> {
 }
 
 async function waitForPageReady(page: Page): Promise<void> {
+  // Hide Next.js DevTools floating "N" badge/portals when exporting from `next dev`
+  await page.addStyleTag({
+    content: `
+      nextjs-portal,
+      #__next-build-indicator,
+      [data-nextjs-toast],
+      [data-next-badge],
+      [data-nextjs-dialog-overlay] {
+        display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+      }
+    `,
+  });
+
   await page.evaluate(async () => {
+    document.querySelectorAll("nextjs-portal").forEach((el) => el.remove());
     if (document.fonts && document.fonts.ready) {
       await document.fonts.ready;
     }
@@ -71,6 +87,7 @@ export interface ExportResult {
 export async function exportProjectXhsPngs(params: {
   projectId: string;
   baseUrl: string;
+  template?: string;
 }): Promise<ExportResult> {
   const project = await prisma.project.findUnique({
     where: { id: params.projectId },
@@ -114,7 +131,10 @@ export async function exportProjectXhsPngs(params: {
 
     for (let i = 0; i < project.cards.length; i++) {
       const card = project.cards[i];
-      const url = `${params.baseUrl.replace(/\/+$/, "")}/render/xhs/${card.id}`;
+      const query = params.template
+        ? `?template=${encodeURIComponent(params.template)}`
+        : "";
+      const url = `${params.baseUrl.replace(/\/+$/, "")}/render/xhs/${card.id}${query}`;
       await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
       await waitForPageReady(page);
 
@@ -177,6 +197,7 @@ export async function exportProjectA4Pdf(params: {
   projectId: string;
   baseUrl: string;
   mode?: "single" | "duplex";
+  template?: string;
 }): Promise<ExportResult> {
   const mode = params.mode ?? "single";
   const project = await prisma.project.findUnique({
@@ -216,7 +237,10 @@ export async function exportProjectA4Pdf(params: {
     });
     const page = await context.newPage();
 
-    const url = `${params.baseUrl.replace(/\/+$/, "")}/render/pdf/${project.id}?mode=${mode}`;
+    const templateQuery = params.template
+      ? `&template=${encodeURIComponent(params.template)}`
+      : "";
+    const url = `${params.baseUrl.replace(/\/+$/, "")}/render/pdf/${project.id}?mode=${mode}${templateQuery}`;
     await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
     await waitForPageReady(page);
 
