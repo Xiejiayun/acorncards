@@ -46,3 +46,11 @@ next-env.d.ts
 .eslintcache
 .turbo
 .swc
+
+# local database and user assets
+/prisma/*.db*
+/data/acorncards.db*
+/data/test*.db*
+/data/projects/
+/data/exports/
+/data/tmp/

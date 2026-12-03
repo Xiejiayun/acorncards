@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model StylePreset {
+  id             String    @id @default(cuid())
+  name           String    @unique
+  promptPrefix   String
+  promptNegative String
+  themeJson      String
+  isDefault      Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  projects       Project[]
+}
+
+model Project {
+  id            String      @id @default(cuid())
+  title         String
+  slug          String      @unique
+  topic         String
+  accent        String      @default("US")
+  stylePresetId String
+  watermarkText String      @default("@橡果词卡 · AcornCards")
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  stylePreset   StylePreset @relation(fields: [stylePresetId], references: [id])
+  cards         CardItem[]
+  exportJobs    ExportJob[]
+}
+
+model CardItem {
+  id            String       @id @default(cuid())
+  projectId     String
+  orderIndex    Int          @default(0)
+  word          String
+  phoneticUS    String       @default("")
+  phoneticUK    String       @default("")
+  ipaVerified   Boolean      @default(false)
+  ipaSource     String       @default("llm")
+  phonicsJson   String       @default("[]")
+  meaningZh     String       @default("")
+  partOfSpeech  String       @default("")
+  exampleEn     String       @default("")
+  exampleZh     String       @default("")
+  imagePrompt   String       @default("")
+  activeImageId String?
+  status        String       @default("draft")
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  images        ImageAsset[]
+  audios        AudioAsset[]
+
+  @@index([projectId, orderIndex])
+}
+
+model ImageAsset {
+  id         String   @id @default(cuid())
+  cardItemId String
+  filePath   String
+  provider   String
+  model      String
+  promptUsed String
+  createdAt  DateTime @default(now())
+  cardItem   CardItem @relation(fields: [cardItemId], references: [id], onDelete: Cascade)
+
+  @@index([cardItemId])
+}
+
+model AudioAsset {
+  id          String   @id @default(cuid())
+  cardItemId  String
+  kind        String
+  accent      String
+  voiceId     String
+  filePath    String
+  durationMs  Int      @default(0)
+  timingsJson String   @default("[]")
+  createdAt   DateTime @default(now())
+  cardItem    CardItem @relation(fields: [cardItemId], references: [id], onDelete: Cascade)
+
+  @@index([cardItemId])
+}
+
+model ExportJob {
+  id           String   @id @default(cuid())
+  projectId    String
+  format       String
+  status       String   @default("queued")
+  outputPath   String?
+  errorMessage String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
