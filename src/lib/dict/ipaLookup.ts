@@ -10,10 +10,29 @@ import {
 
 type IpaMap = Record<string, string>;
 
+interface CoreIpaBundle {
+  us: IpaMap;
+  uk: IpaMap;
+}
+
+let cachedCore: CoreIpaBundle | null = null;
 let cachedUS: IpaMap | null = null;
 let cachedUK: IpaMap | null = null;
+const resultCache = new Map<string, IpaLookupResult>();
+const MAX_CACHE_ENTRIES = 8192;
 
-function loadDict(locale: "en_US" | "en_UK"): IpaMap {
+function loadCoreDict(): CoreIpaBundle {
+  if (cachedCore) return cachedCore;
+  const corePath = path.join(DICT_DIR, "core_ipa.json");
+  if (fs.existsSync(corePath)) {
+    cachedCore = JSON.parse(fs.readFileSync(corePath, "utf8")) as CoreIpaBundle;
+    return cachedCore;
+  }
+  cachedCore = { us: {}, uk: {} };
+  return cachedCore;
+}
+
+function loadFullDict(locale: "en_US" | "en_UK"): IpaMap {
   const filePath = path.join(DICT_DIR, `${locale}.json`);
   if (!fs.existsSync(filePath)) {
     return {};
@@ -24,17 +43,31 @@ function loadDict(locale: "en_US" | "en_UK"): IpaMap {
 
 export function getIpaDictionaries(): { enUS: IpaMap; enUK: IpaMap } {
   if (!cachedUS) {
-    cachedUS = loadDict("en_US");
+    cachedUS = loadFullDict("en_US");
   }
   if (!cachedUK) {
-    cachedUK = loadDict("en_UK");
+    cachedUK = loadFullDict("en_UK");
   }
   return { enUS: cachedUS, enUK: cachedUK };
 }
 
 export function clearIpaCache(): void {
+  cachedCore = null;
   cachedUS = null;
   cachedUK = null;
+  resultCache.clear();
+}
+
+export function getIpaCacheStats(): {
+  coreLoaded: boolean;
+  fullLoaded: boolean;
+  memoizedEntries: number;
+} {
+  return {
+    coreLoaded: cachedCore !== null,
+    fullLoaded: cachedUS !== null || cachedUK !== null,
+    memoizedEntries: resultCache.size,
+  };
 }
 
 export type IpaSource = "ipa-dict" | "composed" | "llm" | "manual";
@@ -103,9 +136,24 @@ function lookupLocale(word: string, dict: IpaMap): {
 }
 
 export function lookupIpa(word: string): IpaLookupResult {
-  const { enUS, enUK } = getIpaDictionaries();
-  const us = lookupLocale(word, enUS);
-  const uk = lookupLocale(word, enUK);
+  const trimmed = word.trim();
+  const cacheKey = trimmed.toLowerCase();
+  const cached = resultCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  // Tier 1: Ultra-fast 192KB core preschool dictionary (<2ms cold start)
+  const core = loadCoreDict();
+  let us = lookupLocale(trimmed, core.us);
+  let uk = lookupLocale(trimmed, core.uk);
+
+  // Tier 2: Lazily load full 191K ipa-dict only on Tier-1 miss
+  if (!us.found || !uk.found) {
+    const { enUS, enUK } = getIpaDictionaries();
+    if (!us.found) us = lookupLocale(trimmed, enUS);
+    if (!uk.found) uk = lookupLocale(trimmed, enUK);
+  }
 
   const foundAny = us.found || uk.found;
   const isComposed = us.composed || uk.composed;
@@ -115,8 +163,8 @@ export function lookupIpa(word: string): IpaLookupResult {
     ipaSource = isComposed ? "composed" : "ipa-dict";
   }
 
-  return {
-    word: word.trim(),
+  const result: IpaLookupResult = {
+    word: trimmed,
     phoneticUS: us.ipa || uk.ipa,
     phoneticUK: uk.ipa || us.ipa,
     foundUS: us.found,
@@ -124,6 +172,16 @@ export function lookupIpa(word: string): IpaLookupResult {
     ipaVerified: us.found && uk.found && !isComposed,
     ipaSource,
   };
+
+  if (resultCache.size >= MAX_CACHE_ENTRIES) {
+    resultCache.clear();
+  }
+  resultCache.set(cacheKey, result);
+  return result;
+}
+
+export function lookupIpaBatch(words: string[]): IpaLookupResult[] {
+  return words.map((w) => lookupIpa(w));
 }
 
 export interface VerifiedVocabEntry extends VocabEntry {

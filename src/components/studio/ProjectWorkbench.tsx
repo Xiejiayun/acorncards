@@ -296,8 +296,8 @@ export function ProjectWorkbench({
         tone: "success",
         text:
           format === "xhs_png"
-            ? `已导出 ${data.result.files.length} 张小红书 3:4 高清 PNG（1242×1656 px）至本地目录：${data.result.outputDir}`
-            : `已导出 A4 打印 PDF（${pdfMode === "duplex" ? "正反双面版" : "四宫格单面版"}）至本地目录：${data.result.outputDir}`,
+            ? `已导出 ${data.result.files.length} 张小红书 3:4 高清 PNG（1242×1656 px，耗时 ${data.result.durationMs}ms${data.result.cached ? " · 缓存极速命中" : ""}）至本地目录：${data.result.outputDir}`
+            : `已导出 A4 打印 PDF（${pdfMode === "duplex" ? "正反双面版" : "四宫格单面版"}，耗时 ${data.result.durationMs}ms${data.result.cached ? " · 缓存极速命中" : ""}）至本地目录：${data.result.outputDir}`,
       });
     } catch (err) {
       setBanner({
