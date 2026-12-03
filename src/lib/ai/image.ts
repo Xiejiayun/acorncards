@@ -36,6 +36,42 @@ function mapAspectRatioToOpenAISize(
   }
 }
 
+export interface HttpApiError extends Error {
+  status?: number;
+  retryAfterMs?: number;
+}
+
+export function parseRetryAfterMs(headerValue: string | null): number | undefined {
+  if (!headerValue) return undefined;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return undefined;
+
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.round(seconds * 1000);
+  }
+
+  const targetTime = Date.parse(trimmed);
+  if (!Number.isNaN(targetTime)) {
+    return Math.max(0, targetTime - Date.now());
+  }
+
+  return undefined;
+}
+
+async function buildHttpImageError(
+  label: string,
+  response: Response
+): Promise<HttpApiError> {
+  const errText = await response.text().catch(() => "");
+  const err = new Error(
+    `${label} (${response.status}): ${errText.slice(0, 300)}`
+  ) as HttpApiError;
+  err.status = response.status;
+  err.retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+  return err;
+}
+
 function normalizeMimeType(
   raw?: string
 ): "image/png" | "image/jpeg" | "image/webp" {
@@ -77,12 +113,7 @@ export class OpenAICompatibleImageProvider implements ImageProvider {
     });
 
     if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      const err = new Error(
-        `Image API error (${response.status}): ${errText.slice(0, 300)}`
-      ) as Error & { status?: number };
-      err.status = response.status;
-      throw err;
+      throw await buildHttpImageError("Image API error", response);
     }
 
     const payload = (await response.json()) as {
@@ -152,12 +183,7 @@ export class GeminiNativeImageProvider implements ImageProvider {
         }),
       });
       if (!response.ok) {
-        const errText = await response.text().catch(() => "");
-        const err = new Error(
-          `Imagen API error (${response.status}): ${errText.slice(0, 300)}`
-        ) as Error & { status?: number };
-        err.status = response.status;
-        throw err;
+        throw await buildHttpImageError("Imagen API error", response);
       }
       const payload = (await response.json()) as {
         predictions?: Array<{ bytesBase64Encoded?: string; mimeType?: string }>;
@@ -191,12 +217,7 @@ export class GeminiNativeImageProvider implements ImageProvider {
     });
 
     if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      const err = new Error(
-        `Gemini Image API error (${response.status}): ${errText.slice(0, 300)}`
-      ) as Error & { status?: number };
-      err.status = response.status;
-      throw err;
+      throw await buildHttpImageError("Gemini Image API error", response);
     }
 
     const payload = (await response.json()) as {
@@ -255,12 +276,7 @@ export class OpenAIChatImageProvider implements ImageProvider {
     });
 
     if (!response.ok) {
-      const errText = await response.text().catch(() => "");
-      const err = new Error(
-        `Chat-Image API error (${response.status}): ${errText.slice(0, 300)}`
-      ) as Error & { status?: number };
-      err.status = response.status;
-      throw err;
+      throw await buildHttpImageError("Chat-Image API error", response);
     }
 
     const payload = (await response.json()) as {

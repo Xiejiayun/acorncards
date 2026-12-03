@@ -8,7 +8,8 @@ import {
 const StartBatchSchema = z.object({
   cardIds: z.array(z.string()).optional(),
   onlyMissing: z.boolean().default(true),
-  concurrency: z.number().int().min(1).max(3).default(2),
+  concurrency: z.number().int().min(1).max(3).default(1),
+  interItemDelayMs: z.number().int().min(0).max(10000).default(800),
 });
 
 export async function GET(request: Request) {
@@ -46,6 +47,7 @@ export async function POST(
       cardIds: parsed.data.cardIds,
       onlyMissing: parsed.data.onlyMissing,
       concurrency: parsed.data.concurrency,
+      interItemDelayMs: parsed.data.interItemDelayMs,
     });
 
     return NextResponse.json({ job }, { status: 202 });
