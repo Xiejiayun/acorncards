@@ -4,8 +4,10 @@ import { useState } from "react";
 import {
   CheckCircle2,
   ImageIcon,
+  Loader2,
   Palette,
   Plus,
+  RefreshCw,
   Save,
   ShieldCheck,
   Sparkles,
@@ -46,6 +48,60 @@ export function SettingsForm({
     tone: "success" | "error";
     text: string;
   } | null>(null);
+  const [llmModels, setLlmModels] = useState<string[]>([]);
+  const [imageModels, setImageModels] = useState<string[]>([]);
+  const [loadingModelsFor, setLoadingModelsFor] = useState<
+    "llm" | "image" | null
+  >(null);
+
+  async function handleFetchModels(target: "llm" | "image") {
+    setLoadingModelsFor(target);
+    setNotice(null);
+    try {
+      const payload =
+        target === "llm"
+          ? {
+              provider: settings.llmProvider,
+              baseUrl: settings.llmBaseUrl,
+              apiKey: settings.llmApiKey,
+            }
+          : {
+              provider: settings.imageProvider,
+              baseUrl: settings.imageBaseUrl,
+              apiKey: settings.imageApiKey,
+            };
+
+      const res = await fetch("/api/settings/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as {
+        models?: string[];
+        error?: string;
+      };
+      if (!res.ok || !data.models) {
+        throw new Error(data.error || "拉取模型列表失败");
+      }
+
+      if (target === "llm") {
+        setLlmModels(data.models);
+      } else {
+        setImageModels(data.models);
+      }
+      setNotice({
+        tone: "success",
+        text: `已从接口获取到 ${data.models.length} 个可用模型，可直接从下拉列表选择。`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "拉取模型列表失败",
+      });
+    } finally {
+      setLoadingModelsFor(null);
+    }
+  }
 
   async function handleSaveSettings(e: React.FormEvent) {
     e.preventDefault();
@@ -191,7 +247,7 @@ export function SettingsForm({
                 className="mt-1 w-full rounded-xl border border-cream-border bg-cream-paper px-3 py-2 text-sm"
               >
                 <option value="openai-compatible">
-                  OpenAI 兼容接口 (/v1/chat/completions)
+                  OpenAI 兼容接口 (/v1/chat/completions 或 /v1/responses)
                 </option>
                 <option value="gemini-native">
                   Google Gemini 原生接口 (generateContent)
@@ -199,18 +255,62 @@ export function SettingsForm({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-ink-brown">
-                模型名称 (Model Name)
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-ink-brown">
+                  模型名称 (Model Name)
+                </label>
+                <button
+                  type="button"
+                  disabled={loadingModelsFor !== null}
+                  onClick={() => handleFetchModels("llm")}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-acorn-brown hover:text-coral-red disabled:opacity-50"
+                >
+                  {loadingModelsFor === "llm" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" />
+                  )}
+                  拉取可用模型
+                </button>
+              </div>
               <input
                 type="text"
+                list="llm-models-datalist"
                 value={settings.llmModel}
                 onChange={(e) =>
                   setSettings((prev) => ({ ...prev, llmModel: e.target.value }))
                 }
-                placeholder="gpt-4o-mini / gemini-2.5-flash"
+                placeholder="gpt-6.2-sol / gpt-4o-mini / gemini-2.5-flash"
                 className="mt-1 w-full rounded-xl border border-cream-border bg-cream-paper px-3 py-2 text-sm"
               />
+              {llmModels.length > 0 && (
+                <>
+                  <datalist id="llm-models-datalist">
+                    {llmModels.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                  <select
+                    value={llmModels.includes(settings.llmModel) ? settings.llmModel : ""}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setSettings((prev) => ({
+                          ...prev,
+                          llmModel: e.target.value,
+                        }));
+                      }
+                    }}
+                    className="mt-1.5 w-full rounded-lg border border-cream-border bg-cream-card px-2.5 py-1.5 text-xs text-acorn-brown"
+                  >
+                    <option value="">-- 从接口返回的 {llmModels.length} 个模型中快速选择 --</option>
+                    {llmModels.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-ink-brown">
@@ -289,11 +389,27 @@ export function SettingsForm({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-ink-brown">
-                生图模型名称 (Model Name)
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-ink-brown">
+                  生图模型名称 (Model Name)
+                </label>
+                <button
+                  type="button"
+                  disabled={loadingModelsFor !== null}
+                  onClick={() => handleFetchModels("image")}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-acorn-brown hover:text-coral-red disabled:opacity-50"
+                >
+                  {loadingModelsFor === "image" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3 w-3" />
+                  )}
+                  拉取可用模型
+                </button>
+              </div>
               <input
                 type="text"
+                list="image-models-datalist"
                 value={settings.imageModel}
                 onChange={(e) =>
                   setSettings((prev) => ({
@@ -301,9 +417,37 @@ export function SettingsForm({
                     imageModel: e.target.value,
                   }))
                 }
-                placeholder="gemini-2.5-flash-image / gpt-image-1"
+                placeholder="gpt-image-2.5-flare / gemini-2.5-flash-image / gpt-image-1"
                 className="mt-1 w-full rounded-xl border border-cream-border bg-cream-paper px-3 py-2 text-sm"
               />
+              {imageModels.length > 0 && (
+                <>
+                  <datalist id="image-models-datalist">
+                    {imageModels.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                  <select
+                    value={imageModels.includes(settings.imageModel) ? settings.imageModel : ""}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setSettings((prev) => ({
+                          ...prev,
+                          imageModel: e.target.value,
+                        }));
+                      }
+                    }}
+                    className="mt-1.5 w-full rounded-lg border border-cream-border bg-cream-card px-2.5 py-1.5 text-xs text-acorn-brown"
+                  >
+                    <option value="">-- 从接口返回的 {imageModels.length} 个模型中快速选择 --</option>
+                    {imageModels.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-ink-brown">
