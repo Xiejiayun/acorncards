@@ -9,7 +9,6 @@ import {
   Download,
   ExternalLink,
   Eye,
-  FileText,
   History,
   ImageIcon,
   ListPlus,
@@ -29,8 +28,8 @@ import {
 import type { BatchImageJobState } from "@/lib/ai/imageService";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { CardDesignStudio } from "@/components/studio/CardDesignStudio";
+import { GrowthExportPanel } from "@/components/studio/GrowthExportPanel";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
-import type { ExportResult } from "@/lib/export/playwrightExporter";
 import {
   designConfigToQueryString,
   normalizeCardDesign,
@@ -137,8 +136,7 @@ export function ProjectWorkbench({
   const [batchJob, setBatchJob] = useState<BatchImageJobState | null>(null);
   const [batchConcurrency, setBatchConcurrency] = useState<1 | 2 | 3>(1);
   const [startingBatch, setStartingBatch] = useState(false);
-  const [exportingType, setExportingType] = useState<string | null>(null);
-  const [lastExport, setLastExport] = useState<ExportResult | null>(null);
+  const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
   const [showCanvasGallery, setShowCanvasGallery] = useState(false);
   const [cardDesign, setCardDesign] = useState<CardDesignConfig>(
     normalizeCardDesign(
@@ -267,6 +265,38 @@ export function ProjectWorkbench({
     }
   }
 
+  async function handleUploadCardImage(cardId: string, file: File) {
+    setUploadingCardId(cardId);
+    setBanner(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`/api/cards/${cardId}/upload-image`, {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await res.json()) as {
+        card?: WorkbenchCard;
+        error?: string;
+      };
+      if (!res.ok || !data.card) {
+        throw new Error(data.error || "上传图片失败");
+      }
+      setCards((prev) => prev.map((c) => (c.id === cardId ? data.card! : c)));
+      setBanner({
+        tone: "success",
+        text: `已为词卡「${data.card.word}」上传自定义插画，已自动保存为一个新版本。`,
+      });
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "上传图片失败",
+      });
+    } finally {
+      setUploadingCardId(null);
+    }
+  }
+
   async function handleDesignChange(nextDesign: CardDesignConfig) {
     setCardDesign(nextDesign);
     await fetch(`/api/projects/${project.id}`, {
@@ -277,49 +307,6 @@ export function ProjectWorkbench({
         cardDesign: nextDesign,
       }),
     });
-  }
-
-  async function handleExport(
-    format: "xhs_png" | "a4_pdf",
-    pdfMode: "single" | "duplex" = "single"
-  ) {
-    const key = format === "xhs_png" ? "xhs_png" : `a4_pdf_${pdfMode}`;
-    setExportingType(key);
-    setBanner(null);
-    try {
-      const res = await fetch(`/api/projects/${project.id}/export`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          format,
-          pdfMode,
-          template: cardDesign.template,
-          design: cardDesign,
-        }),
-      });
-      const data = (await res.json()) as {
-        result?: ExportResult;
-        error?: string;
-      };
-      if (!res.ok || !data.result) {
-        throw new Error(data.error || "导出失败");
-      }
-      setLastExport(data.result);
-      setBanner({
-        tone: "success",
-        text:
-          format === "xhs_png"
-            ? `已导出 ${data.result.files.length} 张小红书 3:4 高清 PNG（1242×1656 px，耗时 ${data.result.durationMs}ms${data.result.cached ? " · 缓存极速命中" : ""}）至本地目录：${data.result.outputDir}`
-            : `已导出 A4 打印 PDF（${pdfMode === "duplex" ? "正反双面版" : "四宫格单面版"}，耗时 ${data.result.durationMs}ms${data.result.cached ? " · 缓存极速命中" : ""}）至本地目录：${data.result.outputDir}`,
-      });
-    } catch (err) {
-      setBanner({
-        tone: "error",
-        text: err instanceof Error ? err.message : "导出失败",
-      });
-    } finally {
-      setExportingType(null);
-    }
   }
 
   async function handleAccentToggle(nextAccent: "US" | "UK") {
@@ -766,88 +753,23 @@ export function ProjectWorkbench({
             />
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-cream-border pt-5">
-            <button
-              type="button"
-              disabled={exportingType !== null}
-              onClick={() => handleExport("xhs_png")}
-              className="inline-flex items-center gap-2 rounded-xl bg-coral-red px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-opacity hover:opacity-90 disabled:opacity-60"
-            >
-              {exportingType === "xhs_png" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <ImageIcon className="h-3.5 w-3.5" />
-              )}
-              {exportingType === "xhs_png"
-                ? "正在渲染小红书 PNG..."
-                : "一键导出小红书 3:4 PNG 组图"}
-            </button>
-
-            <button
-              type="button"
-              disabled={exportingType !== null}
-              onClick={() => handleExport("a4_pdf", "single")}
-              className="inline-flex items-center gap-2 rounded-xl bg-acorn-brown px-4 py-2.5 text-xs font-semibold text-cream-paper shadow-xs transition-colors hover:bg-acorn-brown-light disabled:opacity-60"
-            >
-              {exportingType === "a4_pdf_single" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <FileText className="h-3.5 w-3.5" />
-              )}
-              {exportingType === "a4_pdf_single"
-                ? "正在生成 A4 PDF..."
-                : "导出 A4 四宫格打印 PDF"}
-            </button>
-
-            <button
-              type="button"
-              disabled={exportingType !== null}
-              onClick={() => handleExport("a4_pdf", "duplex")}
-              className="inline-flex items-center gap-2 rounded-xl border border-acorn-brown/40 bg-cream-paper px-4 py-2.5 text-xs font-semibold text-acorn-brown transition-colors hover:bg-cream-border/50 disabled:opacity-60"
-            >
-              {exportingType === "a4_pdf_duplex" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <FileText className="h-3.5 w-3.5" />
-              )}
-              导出 A4 双面闪卡 PDF（正面猜词/背面拼读）
-            </button>
-
-            <a
-              href={`/render/pdf/${project.id}?${designConfigToQueryString(cardDesign)}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-xl border border-cream-border px-3 py-2 text-xs text-misty-gray hover:text-acorn-brown"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              新窗口预览 A4 排版
-            </a>
+          <div className="mt-6 border-t border-cream-border pt-6">
+            <GrowthExportPanel
+              projectId={project.id}
+              title={project.title}
+              topic={project.topic}
+              accent={project.accent === "UK" ? "UK" : "US"}
+              watermarkText={project.watermarkText}
+              design={cardDesign}
+              cards={cards.map((c) => ({
+                ...mapCardRecordToCanvasData(c),
+                phoneticUS: c.phoneticUS,
+                phoneticUK: c.phoneticUK,
+                exampleEn: c.exampleEn,
+                exampleZh: c.exampleZh,
+              }))}
+            />
           </div>
-
-          {lastExport && (
-            <div className="mt-4 rounded-2xl border border-forest-green/30 bg-forest-green-soft/60 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-forest-green">
-                <span>
-                  导出完成：{lastExport.files.length} 个文件（本地路径：
-                  {lastExport.outputDir}）
-                </span>
-              </div>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                {lastExport.files.map((file) => (
-                  <a
-                    key={file.relativePath}
-                    href={file.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-forest-green/30 bg-white px-3 py-1 text-xs font-medium text-acorn-brown hover:border-acorn-brown"
-                  >
-                    <Download className="h-3 w-3 text-forest-green" />
-                    {file.name} ({Math.max(1, Math.round(file.sizeBytes / 1024))} KB)
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
 
           {showCanvasGallery && (
             <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -1330,6 +1252,24 @@ export function ProjectWorkbench({
                               ? "单张重绘（保留历史版本）"
                               : "生成该词卡插画"}
                         </button>
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 text-xs font-semibold text-acorn-brown hover:bg-cream-border/50">
+                          {uploadingCardId === card.id
+                            ? "上传中..."
+                            : "上传本地插画"}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            disabled={uploadingCardId === card.id}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                void handleUploadCardImage(card.id, file);
+                              }
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
                         {card.images.length > 0 && (
                           <span className="inline-flex items-center gap-1 text-xs text-misty-gray">
                             <History className="h-3.5 w-3.5" />

@@ -9,6 +9,8 @@ import {
   getSharedBrowser,
   launchHeadlessBrowser,
 } from "@/lib/export/browserPool";
+import { buildZipBuffer, type ZipEntryInput } from "@/lib/export/zipBuilder";
+import { generateXhsCopywriting } from "@/lib/export/copywriter";
 
 export { launchHeadlessBrowser };
 
@@ -442,4 +444,356 @@ export async function exportProjectA4Pdf(params: {
       await context.close().catch(() => {});
     }
   }
+}
+
+export async function exportProjectCoverAndTail(params: {
+  projectId: string;
+  baseUrl: string;
+  designQuery?: string;
+}): Promise<ExportResult> {
+  const startedAt = performance.now();
+  const project = await prisma.project.findUnique({
+    where: { id: params.projectId },
+    include: { cards: { select: { id: true } } },
+  });
+
+  if (!project) {
+    throw new Error("项目不存在");
+  }
+  if (project.cards.length === 0) {
+    throw new Error("该项目还没有词卡");
+  }
+
+  const job = await prisma.exportJob.create({
+    data: {
+      projectId: project.id,
+      format: "cover_png",
+      status: "running",
+    },
+  });
+
+  const exportRoot = getProjectExportsDir(project.slug);
+  const coverDir = path.join(exportRoot, "cover-and-tail");
+  ensureDir(coverDir);
+
+  let context = null;
+  try {
+    const browser = await getSharedBrowser();
+    context = await browser.newContext({
+      viewport: { width: 621, height: 828 },
+      deviceScaleFactor: 2,
+    });
+    const page = await context.newPage();
+
+    const querySuffix = params.designQuery ? `?${params.designQuery}` : "";
+    const url = `${params.baseUrl.replace(/\/+$/, "")}/render/cover/${project.id}${querySuffix}`;
+    await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
+    await waitForPageReady(page);
+
+    const targets = [
+      { selector: "#cover-card-root", fileName: `00-cover-${project.slug}.png` },
+      { selector: "#tail-card-root", fileName: `99-tail-cta-${project.slug}.png` },
+    ];
+
+    const files: ExportedFileInfo[] = [];
+    for (const t of targets) {
+      const fullPath = path.join(coverDir, t.fileName);
+      await page.locator(t.selector).screenshot({ path: fullPath, type: "png" });
+      const stat = fs.statSync(fullPath);
+      const relativePath = path
+        .relative(DATA_DIR, fullPath)
+        .split(path.sep)
+        .join("/");
+      files.push({
+        name: t.fileName,
+        relativePath,
+        url: getAssetPublicUrl(relativePath),
+        sizeBytes: stat.size,
+      });
+    }
+
+    await prisma.exportJob.update({
+      where: { id: job.id },
+      data: {
+        status: "done",
+        outputPath: path.relative(DATA_DIR, coverDir).split(path.sep).join("/"),
+      },
+    });
+
+    return {
+      jobId: job.id,
+      format: "cover_png",
+      outputDir: coverDir,
+      files,
+      durationMs: Math.round(performance.now() - startedAt),
+      cached: false,
+    };
+  } catch (error) {
+    await prisma.exportJob.update({
+      where: { id: job.id },
+      data: {
+        status: "failed",
+        errorMessage: error instanceof Error ? error.message : String(error),
+      },
+    });
+    throw error;
+  } finally {
+    if (context) {
+      await context.close().catch(() => {});
+    }
+  }
+}
+
+export async function exportProjectWorksheetPdf(params: {
+  projectId: string;
+  baseUrl: string;
+  designQuery?: string;
+}): Promise<ExportResult> {
+  const startedAt = performance.now();
+  const project = await prisma.project.findUnique({
+    where: { id: params.projectId },
+    include: { cards: { select: { id: true } } },
+  });
+
+  if (!project) {
+    throw new Error("项目不存在");
+  }
+  if (project.cards.length === 0) {
+    throw new Error("该项目还没有词卡");
+  }
+
+  const job = await prisma.exportJob.create({
+    data: {
+      projectId: project.id,
+      format: "worksheet_pdf",
+      status: "running",
+    },
+  });
+
+  const exportRoot = getProjectExportsDir(project.slug);
+  const wsDir = path.join(exportRoot, "worksheet");
+  ensureDir(wsDir);
+
+  let context = null;
+  try {
+    const browser = await getSharedBrowser();
+    context = await browser.newContext({
+      viewport: { width: 1200, height: 1697 },
+      deviceScaleFactor: 2,
+    });
+    const page = await context.newPage();
+
+    const querySuffix = params.designQuery ? `?${params.designQuery}` : "";
+    const url = `${params.baseUrl.replace(/\/+$/, "")}/render/worksheet/${project.id}${querySuffix}`;
+    await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
+    await waitForPageReady(page);
+
+    const fileName = `${project.slug}-a4-tracing-worksheet.pdf`;
+    const fullPath = path.join(wsDir, fileName);
+
+    await page.pdf({
+      path: fullPath,
+      format: "A4",
+      printBackground: true,
+      preferCSSPageSize: true,
+      margin: { top: "0", right: "0", bottom: "0", left: "0" },
+    });
+
+    const stat = fs.statSync(fullPath);
+    const relativePath = path
+      .relative(DATA_DIR, fullPath)
+      .split(path.sep)
+      .join("/");
+
+    await prisma.exportJob.update({
+      where: { id: job.id },
+      data: {
+        status: "done",
+        outputPath: relativePath,
+      },
+    });
+
+    return {
+      jobId: job.id,
+      format: "worksheet_pdf",
+      outputDir: wsDir,
+      files: [
+        {
+          name: fileName,
+          relativePath,
+          url: getAssetPublicUrl(relativePath),
+          sizeBytes: stat.size,
+        },
+      ],
+      durationMs: Math.round(performance.now() - startedAt),
+      cached: false,
+    };
+  } catch (error) {
+    await prisma.exportJob.update({
+      where: { id: job.id },
+      data: {
+        status: "failed",
+        errorMessage: error instanceof Error ? error.message : String(error),
+      },
+    });
+    throw error;
+  } finally {
+    if (context) {
+      await context.close().catch(() => {});
+    }
+  }
+}
+
+export async function exportProjectFullBundleZip(params: {
+  projectId: string;
+  baseUrl: string;
+  template?: string;
+  designQuery?: string;
+}): Promise<ExportResult> {
+  const startedAt = performance.now();
+  const project = await prisma.project.findUnique({
+    where: { id: params.projectId },
+    include: {
+      cards: {
+        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+        include: { audios: true },
+      },
+    },
+  });
+
+  if (!project) {
+    throw new Error("项目不存在");
+  }
+  if (project.cards.length === 0) {
+    throw new Error("该项目还没有词卡");
+  }
+
+  const [coverRes, xhsRes, pdfSingleRes, pdfDuplexRes, worksheetRes] =
+    await Promise.all([
+      exportProjectCoverAndTail({
+        projectId: project.id,
+        baseUrl: params.baseUrl,
+        designQuery: params.designQuery,
+      }),
+      exportProjectXhsPngs({
+        projectId: project.id,
+        baseUrl: params.baseUrl,
+        template: params.template,
+        designQuery: params.designQuery,
+      }),
+      exportProjectA4Pdf({
+        projectId: project.id,
+        baseUrl: params.baseUrl,
+        mode: "single",
+        template: params.template,
+        designQuery: params.designQuery,
+      }),
+      exportProjectA4Pdf({
+        projectId: project.id,
+        baseUrl: params.baseUrl,
+        mode: "duplex",
+        template: params.template,
+        designQuery: params.designQuery,
+      }),
+      exportProjectWorksheetPdf({
+        projectId: project.id,
+        baseUrl: params.baseUrl,
+        designQuery: params.designQuery,
+      }),
+    ]);
+
+  const zipEntries: ZipEntryInput[] = [];
+
+  for (const f of coverRes.files) {
+    const abs = path.join(DATA_DIR, ...f.relativePath.split("/"));
+    zipEntries.push({
+      name: `01-小红书组图/${f.name}`,
+      data: fs.readFileSync(abs),
+    });
+  }
+  for (const f of xhsRes.files) {
+    const abs = path.join(DATA_DIR, ...f.relativePath.split("/"));
+    zipEntries.push({
+      name: `01-小红书组图/${f.name}`,
+      data: fs.readFileSync(abs),
+    });
+  }
+  for (const f of [...pdfSingleRes.files, ...pdfDuplexRes.files]) {
+    const abs = path.join(DATA_DIR, ...f.relativePath.split("/"));
+    zipEntries.push({
+      name: `02-A4可打印闪卡PDF/${f.name}`,
+      data: fs.readFileSync(abs),
+    });
+  }
+  for (const f of worksheetRes.files) {
+    const abs = path.join(DATA_DIR, ...f.relativePath.split("/"));
+    zipEntries.push({
+      name: `03-A4描红与连线练习纸/${f.name}`,
+      data: fs.readFileSync(abs),
+    });
+  }
+
+  for (const card of project.cards) {
+    for (const audio of card.audios) {
+      const abs = path.join(DATA_DIR, ...audio.filePath.split("/"));
+      if (fs.existsSync(abs)) {
+        zipEntries.push({
+          name: `04-磨耳朵配音音频/${sanitizeFilename(card.word)}-${audio.kind}.mp3`,
+          data: fs.readFileSync(abs),
+        });
+      }
+    }
+  }
+
+  const copy = generateXhsCopywriting({
+    title: project.title,
+    topic: project.topic,
+    accent: project.accent === "UK" ? "UK" : "US",
+    watermarkText: project.watermarkText,
+    cards: project.cards,
+  });
+  zipEntries.push({
+    name: "05-小红书爆款发布文案.txt",
+    data: Buffer.from(copy.fullPostText, "utf8"),
+  });
+
+  const exportRoot = getProjectExportsDir(project.slug);
+  const bundleDir = path.join(exportRoot, "bundles");
+  ensureDir(bundleDir);
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const zipFileName = `AcornCards-${project.slug}-完整变现资料包-${stamp}.zip`;
+  const zipFullPath = path.join(bundleDir, zipFileName);
+  const zipBuffer = buildZipBuffer(zipEntries);
+  fs.writeFileSync(zipFullPath, zipBuffer);
+
+  const relativePath = path
+    .relative(DATA_DIR, zipFullPath)
+    .split(path.sep)
+    .join("/");
+
+  const job = await prisma.exportJob.create({
+    data: {
+      projectId: project.id,
+      format: "bundle_zip",
+      status: "done",
+      outputPath: relativePath,
+    },
+  });
+
+  return {
+    jobId: job.id,
+    format: "bundle_zip",
+    outputDir: bundleDir,
+    files: [
+      {
+        name: zipFileName,
+        relativePath,
+        url: getAssetPublicUrl(relativePath),
+        sizeBytes: zipBuffer.length,
+      },
+    ],
+    durationMs: Math.round(performance.now() - startedAt),
+    cached: false,
+  };
 }

@@ -11,6 +11,7 @@ const MIME_BY_EXT: Record<string, string> = {
   ".pdf": "application/pdf",
   ".mp3": "audio/mpeg",
   ".mp4": "video/mp4",
+  ".zip": "application/zip",
   ".json": "application/json",
 };
 
