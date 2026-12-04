@@ -1,0 +1,89 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import type { AppSettingsData } from "@/lib/ai/settings";
+import type { TTSProvider, TTSRequest, TTSResult } from "@/lib/ai/types";
+import { DATA_DIR, ensureDir, getProjectAssetsDir } from "@/lib/paths";
+
+export function computeTtsCacheKey(req: TTSRequest): string {
+  return crypto
+    .createHash("sha256")
+    .update(`${req.text.trim().toLowerCase()}|${req.accent}|${req.voiceId}|${req.rate ?? "1.0"}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
+export class OpenAICompatibleTTSProvider implements TTSProvider {
+  id = "openai-tts";
+  name = "OpenAI Compatible TTS";
+
+  constructor(
+    private config: { baseUrl: string; apiKey: string; model?: string }
+  ) {}
+
+  async synthesize(req: TTSRequest): Promise<TTSResult> {
+    const endpoint = `${this.config.baseUrl.replace(/\/+$/, "")}/audio/speech`;
+    const speed = req.rate === "-25%" ? 0.75 : req.rate === "-15%" ? 0.85 : 1.0;
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.config.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: this.config.model || "tts-1",
+        input: req.text,
+        voice: req.voiceId || (req.accent === "UK" ? "fable" : "nova"),
+        speed,
+        response_format: "mp3",
+      }),
+    });
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      throw new Error(
+        `TTS API error (${response.status}): ${errText.slice(0, 260)}`
+      );
+    }
+
+    const buffer = Buffer.from(await response.arrayBuffer());
+    const estimatedDurationMs = Math.max(
+      900,
+      Math.round((req.text.split(/\s+/).length * 520) / speed)
+    );
+
+    return {
+      audioBuffer: buffer,
+      durationMs: estimatedDurationMs,
+    };
+  }
+}
+
+export function createTTSProvider(
+  settings: AppSettingsData
+): TTSProvider | null {
+  const apiKey = settings.llmApiKey.trim();
+  if (!apiKey || settings.llmProvider === "gemini-native") {
+    return null;
+  }
+  return new OpenAICompatibleTTSProvider({
+    baseUrl: settings.llmBaseUrl.trim() || "https://api.openai.com/v1",
+    apiKey,
+    model: "tts-1",
+  });
+}
+
+export function saveAudioAssetFile(params: {
+  projectSlug: string;
+  cacheKey: string;
+  buffer: Buffer;
+}): string {
+  const audioDir = path.join(getProjectAssetsDir(params.projectSlug), "audio");
+  ensureDir(audioDir);
+  const fullPath = path.join(audioDir, `${params.cacheKey}.mp3`);
+  if (!fs.existsSync(fullPath)) {
+    fs.writeFileSync(fullPath, params.buffer);
+  }
+  return path.relative(DATA_DIR, fullPath).split(path.sep).join("/");
+}
