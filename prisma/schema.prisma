@@ -24,6 +24,7 @@ model Project {
   title         String
   slug          String      @unique
   topic         String
+  learningProfile String    @default("preschool")
   accent        String      @default("US")
   cardTemplate  String      @default("storybook")
   stylePresetId String

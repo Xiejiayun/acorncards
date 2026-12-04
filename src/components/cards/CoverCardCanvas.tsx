@@ -36,7 +36,7 @@ export function CoverCardCanvas({
   accent,
   watermarkText,
   totalCards,
-  ageTag = "3–6岁英语启蒙",
+  ageTag = "英语学习词卡",
   cards,
   design,
   variant = "preview",
@@ -122,7 +122,7 @@ export function CoverCardCanvas({
             isXhs ? "px-4 py-1.5 text-[14px]" : "px-3 py-1 text-[10.5px]"
           }`}
         >
-          {totalCards} 词 · 附打印PDF
+          {totalCards} 张词卡
         </span>
       </header>
 
@@ -139,7 +139,7 @@ export function CoverCardCanvas({
               isXhs ? "text-[13px]" : "text-[9.5px]"
             }`}
           >
-            ACORNCARDS PICTURE-BOOK FLASHCARDS
+            ACORNCARDS · LEARN YOUR WAY
           </span>
           <StorybookSparkle
             color="#E09F48"
@@ -161,7 +161,7 @@ export function CoverCardCanvas({
             isXhs ? "text-[18px]" : "text-[11px]"
           }`}
         >
-          {topic} · 权威{accent === "UK" ? "英音" : "美音"}IPA + 自然拼读彩色拆解
+          {topic} · {accent === "UK" ? "英式" : "美式"}发音
         </p>
       </div>
 
@@ -233,7 +233,7 @@ export function CoverCardCanvas({
           isXhs ? "text-[13.5px]" : "text-[9.5px]"
         }`}
       >
-        {["✓ 温暖绘本水彩", "✓ 拼读音节标注", "✓ 亲子例句", "✓ 描红练习纸"].map(
+        {["词汇积累", "语境练习", "自主复习", "按需打印"].map(
           (feat) => (
             <span
               key={feat}
@@ -251,9 +251,9 @@ export function CoverCardCanvas({
         )}
       </div>
 
-      <footer className="relative z-10 flex justify-center">
+      {cfg.showWatermark && <footer className="relative z-10 flex justify-center">
         <AcornEmblem watermarkText={watermarkText} compact={!isXhs} />
-      </footer>
+      </footer>}
     </article>
   );
 }
@@ -276,7 +276,6 @@ export function TailCardCanvas({
   const cfg = normalizeCardDesign(design);
   const palette = getCardPalette(cfg.palette);
   const isXhs = variant === "xhs";
-  const keyword = topic.split(/\s+/)[0] || "词卡";
 
   const containerStyle: React.CSSProperties = isXhs
     ? { width: "621px", height: "828px" }
@@ -317,7 +316,7 @@ export function TailCardCanvas({
             isXhs ? "text-[13px]" : "text-[9px]"
           }`}
         >
-          FREE PRINTABLE PACK · 高清打印包
+          YOUR LEARNING ROUTINE · 学习小计划
         </p>
         <h2
           style={{ color: palette.primary }}
@@ -325,7 +324,7 @@ export function TailCardCanvas({
             isXhs ? "text-[34px]" : "text-[20px]"
           }`}
         >
-          喜欢这套《{title}》吗？
+          用好这套《{title}》
         </h2>
       </div>
 
@@ -343,13 +342,13 @@ export function TailCardCanvas({
           style={{ color: palette.primary }}
           className={`font-bold ${isXhs ? "text-[18px]" : "text-[11.5px]"}`}
         >
-          📦 本期高清完整资料包包含：
+          用这 {totalCards} 张词卡，练习四件小事：
         </p>
         {[
-          `① ${totalCards} 张 3:4 超清绘本水彩单词图卡`,
-          "② A4 四宫格闪卡 PDF（支持单面 + 正反双面裁切）",
-          "③ A4 四线三格英文描红 & 图文连线互动练习纸",
-          "④ 权威美/英音标双校验 + 亲子共读例句清单",
+          "① 读一读：听发音，跟读单词与例句。",
+          "② 想一想：遮住释义，回想单词的意思。",
+          "③ 用一用：结合自己的生活，造一句新句子。",
+          "④ 记一记：收藏不熟悉的词，换一天再复习。",
         ].map((line) => (
           <p
             key={line}
@@ -371,16 +370,16 @@ export function TailCardCanvas({
         }`}
       >
         <p className={`font-extrabold ${isXhs ? "text-[22px]" : "text-[13px]"}`}>
-          ❤️ 点赞 + ⭐ 收藏 + ➕ 关注
+          每天一点，积累自己的英语
         </p>
         <p className={`mt-1 opacity-95 ${isXhs ? "text-[16px]" : "text-[10px]"}`}>
-          评论区留言「{keyword}」领取全套高清打印版 PDF
+          {topic} · 按自己的节奏学习
         </p>
       </div>
 
-      <footer className="relative z-10">
+      {cfg.showWatermark && <footer className="relative z-10">
         <AcornEmblem watermarkText={watermarkText} compact={!isXhs} />
-      </footer>
+      </footer>}
     </article>
   );
 }

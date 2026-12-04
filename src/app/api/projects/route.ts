@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureDefaultStylePreset, prisma } from "@/lib/db/prisma";
 import { slugify } from "@/lib/paths";
-import { getAppSettings } from "@/lib/ai/settings";
+import { getAppSettings, saveProjectDesignConfig } from "@/lib/ai/settings";
+import { getLearningProfile, getProfileCardDesign, LEARNING_PROFILE_IDS } from "@/lib/vocab/learningProfiles";
 
 const CreateProjectSchema = z.object({
   title: z.string().trim().min(1, "请输入项目标题"),
-  topic: z.string().trim().min(1, "请输入启蒙主题"),
+  topic: z.string().trim().min(1, "请输入学习主题"),
+  learningProfile: z.enum(LEARNING_PROFILE_IDS).default("preschool"),
   accent: z.enum(["US", "UK"]).optional(),
   watermarkText: z.string().trim().optional(),
   stylePresetId: z.string().trim().optional(),
@@ -55,6 +57,8 @@ export async function POST(request: Request) {
       data: {
         title: parsed.data.title,
         topic: parsed.data.topic,
+        learningProfile: parsed.data.learningProfile,
+        cardTemplate: getLearningProfile(parsed.data.learningProfile).template,
         slug,
         accent: parsed.data.accent ?? settings.defaultAccent,
         watermarkText:
@@ -67,6 +71,7 @@ export async function POST(request: Request) {
       },
     });
 
+    await saveProjectDesignConfig(project.id, getProfileCardDesign(project.learningProfile), project.cardTemplate);
     return NextResponse.json({ project }, { status: 201 });
   } catch (error) {
     console.error("POST /api/projects error:", error);

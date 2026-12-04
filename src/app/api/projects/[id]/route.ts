@@ -17,6 +17,10 @@ const CardDesignSchema = z.object({
       "vintage-ticket",
       "rainbow-phonics",
       "ocean-explorer",
+      "editorial",
+      "study-notes",
+      "travel-notes",
+      "high-contrast",
     ])
     .optional(),
   palette: z
@@ -27,6 +31,8 @@ const CardDesignSchema = z.object({
       "honey-butter",
       "sky-cloud",
       "lavender-dream",
+      "midnight-ink",
+      "graphite",
     ])
     .optional(),
   showSoundCues: z.boolean().optional(),

@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureDefaultStylePreset, prisma } from "@/lib/db/prisma";
 import { slugify } from "@/lib/paths";
-import { getAppSettings } from "@/lib/ai/settings";
+import { getAppSettings, saveProjectDesignConfig } from "@/lib/ai/settings";
+import { getProfileCardDesign } from "@/lib/vocab/learningProfiles";
 import { getStarterPackById } from "@/lib/vocab/starterPacks";
 import { heuristicPhonicsSplit } from "@/lib/phonics/schema";
 import { verifyVocabEntry } from "@/lib/dict/ipaLookup";
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = FromPackSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: "请选择有效的启蒙主题包" }, { status: 400 });
+      return NextResponse.json({ error: "请选择有效的学习主题包" }, { status: 400 });
     }
 
     const pack = getStarterPackById(parsed.data.packId);
@@ -57,6 +58,7 @@ export async function POST(request: Request) {
       data: {
         title: pack.title,
         topic: pack.topic,
+        learningProfile: pack.profileId,
         slug,
         accent: parsed.data.accent ?? settings.defaultAccent,
         cardTemplate: normalizeCardTemplate(pack.recommendedTemplate),
@@ -86,6 +88,10 @@ export async function POST(request: Request) {
       },
     });
 
+    await saveProjectDesignConfig(project.id, {
+      ...getProfileCardDesign(pack.profileId),
+      template: normalizeCardTemplate(pack.recommendedTemplate),
+    }, project.cardTemplate);
     return NextResponse.json(
       {
         project,

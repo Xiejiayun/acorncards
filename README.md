@@ -1,36 +1,64 @@
 # AcornCards（橡果词卡）
 
-面向 3–6 岁学龄前与幼小衔接英语启蒙的 **Local-First AI 词卡生产工作台**。
+面向不同年龄和学习阶段的本地英语学习与词卡创作工作台。从亲子启蒙到校园、阅读备考、职场、旅行和自在乐学，创建适合自己的词表、设计、复习与打印材料。
 
-## Quick Start
+## 开始使用
 
-```bash
-npm install
-copy .env.example .env   # Windows PowerShell / CMD (or cp .env.example .env)
+需要 Node.js 22+、npm，以及可供 Playwright 使用的 Chromium、Chrome 或 Edge。
+
+首次安装（PowerShell）：
+
+```powershell
+npm ci
+Copy-Item .env.example .env
+$env:DATABASE_URL = 'file:../data/acorncards.db'
+if (-not (Test-Path data/acorncards.db)) { New-Item -ItemType File -Path data/acorncards.db | Out-Null }
+npm run db:generate
 npm run db:push
 npm run db:seed
-npm run doctor
 npm run dev
 ```
 
-## Scripts
+打开 `http://localhost:3000`。精选主题包和手动编辑无需 AI 密钥；AI 生成、插画和服务器音频需在设置中配置相应服务。浏览器点读取决于设备提供的英语语音。
 
-- `npm run dev` — 启动本地工作台（`http://localhost:3000`）
-- `npm run test` — 运行 Vitest 单元与集成测试
-- `npm run typecheck` — TypeScript 类型检查
-- `npm run lint` — ESLint 代码检查
-- `npm run build` — Next.js 生产构建
-- `npm run doctor` — 检查本地目录、内置字体、SQLite/Prisma 与导出依赖状态
+**已有数据库先看 [升级、备份与恢复说明](docs/learning-profiles.md)**。本次增加 `Project.learningProfile`，提供一次性增量 SQL。不要重置数据库，不要在已升级的数据库重复执行增量 SQL。
 
-## AcornCards Studio Pro 2.0 Capabilities
+## 学习与创作
 
-- **8 套精选绘本词卡模板 × 6 套绘本配色 = 48 种视觉组合**：含绘本邮票风、森系标本风、手账贴纸风、蒙氏三段卡、马卡龙软萌风、复古童书车票、彩虹拼读进阶、童话探险徽章；支持实时自定义教学元素开关、字号缩放与 **8 套样式全景对比墙**
-- **100x 性能引擎**：192KB Tier-1 核心启蒙 IPA 词典 + O(1) 缓存（常见词查表 <3ms）+ 19.1 万全量离线 `ipa-dict` 懒加载；SQLite WAL + 64MB 页缓存；暖启动 Playwright 浏览器池 + 单页批量渲染（`/render/xhs-batch/[projectId]`）+ SHA-256 内容指纹缓存（重复导出 <5ms）
-- **一鱼五吃增长与变现资料包**：一键导出小红书 3:4 组图 PNG（`1242×1656`）、**爆款封面 + 私域引流尾页**、A4 单面/正反双面闪卡 PDF、**A4 四线三格描红与图文连线练习纸 PDF**、爆款小红书笔记文案（3 套标题 + 词表 + 标签）与 **1-Click 完整 ZIP 打包下载**
-- **亲子点读 & 互动闯关教室（`/projects/[id]/play`）**：内置零延迟 Web Speech 慢速拼读/标准跟读/例句朗读 + 缓存式服务器 MP3 音频包合成 + 3D 翻卡点读 + 「听音找图大闯关」奖励游戏
-- **一键爆款启蒙主题库**：内置 6 大教研精选 3–6 岁主题包，`<50ms` 秒建完整项目；支持 AI 生图防限流并发队列、历史版本切换与本地自有插画上传
-- **GitHub Actions CI**：每次 PR 与推送至 `main` 自动执行 Prisma schema 同步、TypeScript 类型检查、ESLint、Vitest 全套单测与 Next.js 生产构建
+- **6 种学习方向**：亲子启蒙、校园成长、阅读备考、职场沟通、旅行生活、自在乐学。年龄仅作参考；场景会保存到项目，决定初始卡面与生成内容的语境。
+- **11 个精选主题、80 张双语词卡**：离线创建即用。未覆盖的词条保留为可编辑草稿，不会编造释义；未知主题明确提示。
+- **12 种版式、8 套配色**：保留原有绘本、拼读与蒙氏卡，新增极简杂志、学霸笔记、旅行口袋卡、大字清晰卡。高对比卡固定黑白，方便阅读和打印；支持字号、例句、释义、音标与水印开关。
+- **3 种学习方式**：翻卡点读、听音练习与专注复习。专注复习支持揭示答案、自评掌握、只重练待巩固词卡；进度仅保留在当前复习页面，不是长期记忆或间隔复习系统。
+- **清晰可读**：全局大字阅读、键盘焦点、跳到主内容、减少动效偏好、移动端布局。
+- **制作与分享**：PNG 词卡、A4 单面/双面 PDF、描红与连线练习纸、封面、学习计划尾页、按学习场景生成的分享文案和 ZIP 资料包。AI 插画支持批量队列、历史版本与本地上传。
 
-## Documentation
+## 性能与可靠性
 
-- [Design and implementation plan](docs/design_and_implementation_plan.md)
+在本地 20 项目 / 10,000 词卡 / 20,000 图片版本的合成库中，首页数据库查询中位耗时 **633.92 ms → 33.82 ms（18.75×）**，返回 JavaScript 的卡片/预览行 **10,000 → 60**。这是特定数据库工作负载的测量，不代表全平台或页面加载提升，也不承诺 1000×。
+
+首页只查询每项目 3 张插图预览与汇总统计；完整离线词包留在服务器；编辑器按需加载面板，书架与全套预览分批展示。导出缓存覆盖保存的样式、音标状态和学习场景，并检查输出文件完整性。连续样式保存按顺序处理，替换词表在同一数据库事务中完成。
+
+[性能基准、复现方法与限制](docs/performance.md)
+
+## 验证命令
+
+```powershell
+$env:DATABASE_URL = 'file:../data/acorncards.db'
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npx tsx scripts/benchmark-dashboard.ts
+```
+
+测试会创建并清理专属测试记录，应使用开发/测试数据库。基准脚本另外创建隔离临时数据库，不操作应用数据。GitHub Actions 对 PR 与 main 执行类型、lint、测试和生产构建。
+
+本地生产预览：`npm run build`，然后 `npm run start -- --hostname 127.0.0.1`。这是本地单用户工作台，不包含公网账户隔离、学习数据云同步或部署流程。
+
+服务运行时，可在另一终端执行 `npx tsx scripts/smoke-browser.ts`，检查六种方向在 375/768/1440px、普通/大字阅读下的布局与浏览器错误。它不会提交表单或改动项目；设置 `SMOKE_BASE_URL` 可指定本地预览端口。
+
+## 文档
+
+- [学习场景及数据库升级](docs/learning-profiles.md)
+- [性能测量](docs/performance.md)
+- [最初的设计方案](docs/design_and_implementation_plan.md)

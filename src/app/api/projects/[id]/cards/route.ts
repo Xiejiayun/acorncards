@@ -3,14 +3,15 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { verifyVocabEntry } from "@/lib/dict/ipaLookup";
 import { heuristicPhonicsSplit } from "@/lib/phonics/schema";
+import { getStarterCardByWord } from "@/lib/vocab/starterPacks";
 
 const AddCardSchema = z.object({
   word: z.string().trim().min(1, "请输入单词"),
-  meaningZh: z.string().trim().default(""),
-  partOfSpeech: z.string().trim().default("n."),
-  exampleEn: z.string().trim().default(""),
-  exampleZh: z.string().trim().default(""),
-  imagePrompt: z.string().trim().default(""),
+  meaningZh: z.string().trim().optional(),
+  partOfSpeech: z.string().trim().optional(),
+  exampleEn: z.string().trim().optional(),
+  exampleZh: z.string().trim().optional(),
+  imagePrompt: z.string().trim().optional(),
 });
 
 export async function POST(
@@ -37,19 +38,17 @@ export async function POST(
       );
     }
 
+    const seed = getStarterCardByWord(parsed.data.word);
     const verified = verifyVocabEntry({
       word: parsed.data.word,
       phoneticUS: "",
       phoneticUK: "",
       syllables: heuristicPhonicsSplit(parsed.data.word),
-      meaningZh: parsed.data.meaningZh,
-      partOfSpeech: parsed.data.partOfSpeech,
-      exampleEn:
-        parsed.data.exampleEn || `Look at the ${parsed.data.word}!`,
-      exampleZh: parsed.data.exampleZh,
-      imagePromptSubject:
-        parsed.data.imagePrompt ||
-        `a single adorable storybook illustration of ${parsed.data.word}, centered composition`,
+      meaningZh: parsed.data.meaningZh ?? seed?.meaningZh ?? "",
+      partOfSpeech: parsed.data.partOfSpeech ?? seed?.partOfSpeech ?? "",
+      exampleEn: parsed.data.exampleEn ?? seed?.exampleEn ?? "",
+      exampleZh: parsed.data.exampleZh ?? seed?.exampleZh ?? "",
+      imagePromptSubject: parsed.data.imagePrompt ?? seed?.imagePromptSubject ?? "",
     });
 
     const nextOrder = project.cards.reduce(

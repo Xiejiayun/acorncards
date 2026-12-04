@@ -3,6 +3,8 @@ import {
   VocabListResponseSchema,
   type VocabEntry,
 } from "@/lib/phonics/schema";
+import { STARTER_PACKS, getStarterCardByWord, type StarterCardSeed } from "@/lib/vocab/starterPacks";
+import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 import type { AppSettingsData } from "@/lib/ai/settings";
 import type {
   LLMGenerateVocabRequest,
@@ -10,7 +12,7 @@ import type {
   LLMProvider,
 } from "@/lib/ai/types";
 
-const VOCAB_SYSTEM_PROMPT = `You are an early-childhood (ages 3-6) English phonics and picture-book curriculum expert for AcornCards (橡果词卡).
+const VOCAB_SYSTEM_PROMPT = `You are an English vocabulary and learning-materials expert for learners at every stage for AcornCards (橡果词卡).
 Return ONLY valid JSON matching this exact schema:
 {
   "items": [
@@ -45,17 +47,18 @@ Return ONLY valid JSON matching this exact schema:
 Rules:
 1. Every syllable chunk "type" MUST be one of "vowel", "consonant", or "silent".
 2. Concatenating all chunks[].letters across all syllables MUST exactly equal "word" (case-insensitive).
-3. Keep exampleEn short, warm, and natural for parent-child reading (4-8 words).
-4. Keep imagePromptSubject in English, describing a single adorable concrete visual subject with NO text or letters.`;
+3. Match vocabulary difficulty, example length, and tone to the learner profile in the request.
+4. Keep imagePromptSubject in English, describing a clear visual subject or scene with NO text or letters.
+5. Do not invent translations or usage. Give one clear, contextually appropriate meaning for each entry.`;
 
-function buildUserPrompt(req: LLMGenerateVocabRequest): string {
-  if (req.customWords && req.customWords.length > 0) {
-    return `Generate structured preschool English flashcard entries for these exact words: ${req.customWords.join(", ")}.
+export function buildUserPrompt(req: LLMGenerateVocabRequest): string {
+  const profile = getLearningProfile(req.learningProfile);
+  const instruction = req.customWords?.length
+    ? `Generate structured English vocabulary cards for these exact words: ${req.customWords.join(", ")}. Preserve the exact spelling of each provided word.`
+    : `Generate ${req.count} English vocabulary cards for the topic: "${req.topic}".`;
+  return `${instruction}
 Topic context: "${req.topic}". Preferred accent: ${req.accent}.
-Preserve the exact spelling of each provided word.`;
-  }
-  return `Generate ${req.count} preschool English enlightenment vocabulary flashcards (ages 3-6) for the topic: "${req.topic}".
-Preferred accent: ${req.accent}. Choose concrete, visually distinct words that work wonderfully as children's watercolor picture-book illustrations.`;
+Learner profile: ${profile.name}. ${profile.promptGuidance}`;
 }
 
 function extractJsonObject(rawText: string): unknown {
@@ -292,157 +295,6 @@ export class GeminiNativeLLMProvider implements LLMProvider {
   }
 }
 
-interface StarterWordSeed {
-  word: string;
-  meaningZh: string;
-  partOfSpeech: string;
-  exampleEn: string;
-  exampleZh: string;
-  imagePromptSubject: string;
-}
-
-const STARTER_TOPIC_BANKS: Array<{
-  keywords: string[];
-  words: StarterWordSeed[];
-}> = [
-  {
-    keywords: ["fruit", "水果"],
-    words: [
-      {
-        word: "apple",
-        meaningZh: "苹果",
-        partOfSpeech: "n.",
-        exampleEn: "This red apple is sweet!",
-        exampleZh: "这个红苹果好甜呀！",
-        imagePromptSubject:
-          "a single plump shiny red apple with a tiny fresh green leaf and a gentle smile, centered composition",
-      },
-      {
-        word: "banana",
-        meaningZh: "香蕉",
-        partOfSpeech: "n.",
-        exampleEn: "I like to eat a yellow banana.",
-        exampleZh: "我喜欢吃黄色的香蕉。",
-        imagePromptSubject:
-          "a single cheerful curved yellow banana slightly peeled at the top with soft watercolor shading, centered composition",
-      },
-      {
-        word: "grape",
-        meaningZh: "葡萄",
-        partOfSpeech: "n.",
-        exampleEn: "Look at the purple grapes!",
-        exampleZh: "看这串紫色的葡萄！",
-        imagePromptSubject:
-          "a plump bunch of glossy purple watercolor grapes with a curling green vine leaf, centered composition",
-      },
-      {
-        word: "peach",
-        meaningZh: "桃子",
-        partOfSpeech: "n.",
-        exampleEn: "The pink peach smells so good.",
-        exampleZh: "粉粉的桃子闻起来真香。",
-        imagePromptSubject:
-          "a soft rosy pink peach with fuzzy blush watercolor texture and two small green leaves, centered composition",
-      },
-      {
-        word: "pear",
-        meaningZh: "梨",
-        partOfSpeech: "n.",
-        exampleEn: "A juicy green pear for you.",
-        exampleZh: "送你一个多汁的绿梨。",
-        imagePromptSubject:
-          "a charming soft green-gold pear with tiny freckles and a brown stem with one leaf, centered composition",
-      },
-      {
-        word: "orange",
-        meaningZh: "橙子",
-        partOfSpeech: "n.",
-        exampleEn: "This orange is round and bright.",
-        exampleZh: "这个橙子又圆又亮。",
-        imagePromptSubject:
-          "a bright warm tangerine orange with a small green leaf and delicate watercolor stippling, centered composition",
-      },
-      {
-        word: "cherry",
-        meaningZh: "樱桃",
-        partOfSpeech: "n.",
-        exampleEn: "Two little cherries on a stem.",
-        exampleZh: "枝头上有两颗小樱桃。",
-        imagePromptSubject:
-          "a pair of glossy ruby red cherries joined by a dainty green stem and leaf, centered composition",
-      },
-      {
-        word: "mango",
-        meaningZh: "芒果",
-        partOfSpeech: "n.",
-        exampleEn: "Sweet mango tastes like sunshine.",
-        exampleZh: "甜甜的芒果像阳光的味道。",
-        imagePromptSubject:
-          "a ripe golden-coral watercolor mango with a small green leaf, centered composition",
-      },
-    ],
-  },
-  {
-    keywords: ["animal", "动物", "farm", "zoo", "森林"],
-    words: [
-      {
-        word: "rabbit",
-        meaningZh: "兔子",
-        partOfSpeech: "n.",
-        exampleEn: "The little rabbit can hop!",
-        exampleZh: "小兔子会蹦蹦跳！",
-        imagePromptSubject:
-          "a fluffy cream-white baby rabbit with long soft pink ears holding a tiny clover, centered composition",
-      },
-      {
-        word: "bear",
-        meaningZh: "小熊",
-        partOfSpeech: "n.",
-        exampleEn: "A warm brown bear gives a hug.",
-        exampleZh: "暖暖的小棕熊给你一个抱抱。",
-        imagePromptSubject:
-          "a gentle round storybook brown teddy-like bear cub wearing a tiny forest green scarf, centered composition",
-      },
-      {
-        word: "fox",
-        meaningZh: "狐狸",
-        partOfSpeech: "n.",
-        exampleEn: "The orange fox has a fluffy tail.",
-        exampleZh: "橘色的小狐狸有蓬松的尾巴。",
-        imagePromptSubject:
-          "a friendly little rust-orange woodland fox sitting curled with its fluffy white-tipped tail, centered composition",
-      },
-      {
-        word: "duck",
-        meaningZh: "鸭子",
-        partOfSpeech: "n.",
-        exampleEn: "The yellow duck swims in the pond.",
-        exampleZh: "小黄鸭在池塘里游泳。",
-        imagePromptSubject:
-          "an adorable sunny yellow duckling with soft downy watercolor feathers, centered composition",
-      },
-      {
-        word: "squirrel",
-        meaningZh: "松鼠",
-        partOfSpeech: "n.",
-        exampleEn: "The squirrel loves little acorns.",
-        exampleZh: "小松鼠最喜欢小橡果了。",
-        imagePromptSubject:
-          "a sweet chestnut-brown woodland squirrel holding a tiny acorn with both paws, centered composition",
-      },
-      {
-        word: "whale",
-        meaningZh: "鲸鱼",
-        partOfSpeech: "n.",
-        exampleEn: "The big blue whale says hello!",
-        exampleZh: "大蓝鲸在打招呼呢！",
-        imagePromptSubject:
-          "a gentle pastel slate-blue baby whale with a tiny playful water spout, centered composition",
-      },
-    ],
-  },
-];
-
 export function parseCustomWordInput(rawInput: string): string[] {
   const seen = new Set<string>();
   const words: string[] = [];
@@ -460,53 +312,43 @@ export function parseCustomWordInput(rawInput: string): string[] {
   return words;
 }
 
+export class OfflineVocabError extends Error {}
+
 export function generateOfflineVocab(
   req: LLMGenerateVocabRequest
 ): LLMGenerateVocabResult {
-  const allSeeds = STARTER_TOPIC_BANKS.flatMap((b) => b.words);
-  const seedByWord = new Map(allSeeds.map((s) => [s.word.toLowerCase(), s]));
-
-  let selectedWords: StarterWordSeed[] = [];
-
-  if (req.customWords && req.customWords.length > 0) {
+  let selectedWords: StarterCardSeed[];
+  let notice = "已使用内置词库；拼读拆分为自动建议，请结合发音检查。";
+  if (req.customWords?.length) {
+    let drafts = 0;
     selectedWords = req.customWords.map((word) => {
-      const seed = seedByWord.get(word.toLowerCase());
+      const seed = getStarterCardByWord(word);
       if (seed) return { ...seed, word };
-      return {
-        word,
-        meaningZh: "",
-        partOfSpeech: "n.",
-        exampleEn: `Look at the ${word}!`,
-        exampleZh: `看这个 ${word}！`,
-        imagePromptSubject: `a single adorable storybook illustration of ${word}, centered composition with generous breathing room`,
-      };
+      drafts += 1;
+      // Unknown words remain honest editable drafts, not fabricated definitions or examples.
+      return { word, meaningZh: "", partOfSpeech: "", exampleEn: "", exampleZh: "", imagePromptSubject: "" };
     });
+    if (drafts) notice += ` ${drafts} 个词不在内置释义库中，已保留为草稿；请手动补充或使用语言模型生成释义与例句。`;
   } else {
-    const topicLower = req.topic.toLowerCase();
-    const matchedBank =
-      STARTER_TOPIC_BANKS.find((b) =>
-        b.keywords.some((kw) => topicLower.includes(kw))
-      ) ?? STARTER_TOPIC_BANKS[0];
-    selectedWords = matchedBank.words.slice(0, Math.max(1, req.count));
+    const topic = req.topic.trim().toLowerCase();
+    const profilePacks = STARTER_PACKS.filter((pack) => pack.profileId === getLearningProfile(req.learningProfile).id);
+    const matching = profilePacks.find((pack) =>
+      topic === pack.id || topic === pack.title.toLowerCase() ||
+      pack.topic.toLowerCase().split(/[\s&]+/).some((keyword) => keyword.length >= 2 && topic.includes(keyword))
+    );
+    if (!matching) {
+      throw new OfflineVocabError(`离线词库暂不包含此学习主题。可选：${profilePacks.map((pack) => pack.topic).join("、")}。也可输入自定义词表，或配置语言模型生成其他主题。`);
+    }
+    selectedWords = matching.items.slice(0, Math.max(1, req.count));
+    if (selectedWords.length < req.count) notice += ` 此主题内置 ${selectedWords.length} 个词，已全部添加。`;
   }
-
   const items: VocabEntry[] = selectedWords.map((seed) => ({
-    word: seed.word,
+    ...seed,
     phoneticUS: "",
     phoneticUK: "",
     syllables: heuristicPhonicsSplit(seed.word),
-    meaningZh: seed.meaningZh,
-    partOfSpeech: seed.partOfSpeech,
-    exampleEn: seed.exampleEn,
-    exampleZh: seed.exampleZh,
-    imagePromptSubject: seed.imagePromptSubject,
   }));
-
-  return {
-    items,
-    modelUsed: "offline-local-dictionary",
-    source: "offline-fallback",
-  };
+  return { items, modelUsed: "offline-local-dictionary", source: "offline-fallback", notice };
 }
 
 export function createLLMProvider(settings: AppSettingsData): LLMProvider | null {

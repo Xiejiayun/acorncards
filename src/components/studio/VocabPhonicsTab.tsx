@@ -111,7 +111,7 @@ export function VocabPhonicsTab({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-base font-bold text-acorn-brown">
             <Sparkles className="h-4 w-4 text-coral-red" />
-            AI 词表生成 & 权威 IPA 毫秒级双校验
+            词表生成与离线词典音标校验
           </h2>
           <div className="inline-flex rounded-xl border border-cream-border bg-cream-paper p-1 text-xs">
             <button
@@ -144,7 +144,7 @@ export function VocabPhonicsTab({
             <div className="grid gap-4 sm:grid-cols-4">
               <div className="sm:col-span-3">
                 <label className="block text-xs font-semibold text-ink-brown">
-                  启蒙主题描述
+                  学习主题描述
                 </label>
                 <input
                   type="text"
@@ -455,7 +455,7 @@ export function VocabPhonicsTab({
 
                     <div className="sm:col-span-2">
                       <label className="block text-[11px] font-semibold text-misty-gray">
-                        英文亲子例句
+                        英文例句
                       </label>
                       <input
                         type="text"

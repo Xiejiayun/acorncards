@@ -1,6 +1,7 @@
-﻿"use client";
+"use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -20,10 +21,7 @@ import {
 } from "@/lib/phonics/schema";
 import type { BatchImageJobState } from "@/lib/ai/imageService";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
-import { CardDesignStudio } from "@/components/studio/CardDesignStudio";
-import { GrowthExportPanel } from "@/components/studio/GrowthExportPanel";
-import { VocabPhonicsTab } from "@/components/studio/VocabPhonicsTab";
-import { ArtLabTab } from "@/components/studio/ArtLabTab";
+import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
 import {
   designConfigToQueryString,
@@ -31,6 +29,12 @@ import {
   type CardDesignConfig,
   type CardTemplateId,
 } from "@/lib/theme/cardTemplates";
+
+const loadingPanel = () => <div role="status" className="rounded-2xl border border-cream-border p-8 text-sm text-misty-gray">正在打开工作区…</div>;
+const CardDesignStudio = dynamic(() => import("./CardDesignStudio").then((m) => m.CardDesignStudio), { loading: loadingPanel });
+const GrowthExportPanel = dynamic(() => import("./GrowthExportPanel").then((m) => m.GrowthExportPanel), { loading: loadingPanel });
+const VocabPhonicsTab = dynamic(() => import("./VocabPhonicsTab").then((m) => m.VocabPhonicsTab), { loading: loadingPanel });
+const ArtLabTab = dynamic(() => import("./ArtLabTab").then((m) => m.ArtLabTab), { loading: loadingPanel });
 
 export interface WorkbenchCard {
   id: string;
@@ -64,6 +68,7 @@ export interface WorkbenchProject {
   slug: string;
   topic: string;
   accent: string;
+  learningProfile?: string;
   cardTemplate?: CardTemplateId;
   cardDesign?: CardDesignConfig;
   watermarkText: string;
@@ -112,6 +117,10 @@ export function ProjectWorkbench({
   const [startingBatch, setStartingBatch] = useState(false);
   const [generatingAudio, setGeneratingAudio] = useState(false);
   const [showFullDeckGallery, setShowFullDeckGallery] = useState(false);
+  const [galleryCount, setGalleryCount] = useState(12);
+  const [designSaveState, setDesignSaveState] = useState<"saved" | "saving" | "error">("saved");
+  const designSaveQueue = useRef(Promise.resolve());
+  const designRevision = useRef(0);
 
   const [cardDesign, setCardDesign] = useState<CardDesignConfig>(
     normalizeCardDesign(
@@ -275,14 +284,26 @@ export function ProjectWorkbench({
 
   async function handleDesignChange(nextDesign: CardDesignConfig) {
     setCardDesign(nextDesign);
-    await fetch(`/api/projects/${project.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        cardTemplate: nextDesign.template,
-        cardDesign: nextDesign,
-      }),
+    setDesignSaveState("saving");
+    const revision = ++designRevision.current;
+    // Serialize writes so a slow earlier request cannot overwrite the latest design.
+    designSaveQueue.current = designSaveQueue.current.then(async () => {
+      try {
+        const response = await fetch(`/api/projects/${project.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cardTemplate: nextDesign.template, cardDesign: nextDesign }),
+        });
+        if (!response.ok) throw new Error("样式保存失败，请重试后再离开页面。");
+        if (revision === designRevision.current) setDesignSaveState("saved");
+      } catch (reason) {
+        if (revision === designRevision.current) {
+          setDesignSaveState("error");
+          setBanner({ tone: "error", text: reason instanceof Error ? reason.message : "连接失败，样式尚未保存。" });
+        }
+      }
     });
+    await designSaveQueue.current;
   }
 
   async function handleAccentToggle(nextAccent: "US" | "UK") {
@@ -536,14 +557,14 @@ export function ProjectWorkbench({
     },
     {
       id: "design",
-      label: "样式工坊 (48款)",
+      label: "样式工坊",
       badge: "实时定制",
       icon: <Palette className="h-4 w-4" />,
     },
     {
       id: "export",
-      label: "导出与变现",
-      badge: "一鱼五吃",
+      label: "打印与分享",
+      badge: "PNG / PDF",
       icon: <Download className="h-4 w-4" />,
     },
   ];
@@ -565,19 +586,19 @@ export function ProjectWorkbench({
               {project.title}
             </h1>
             <p className="mt-0.5 text-xs text-misty-gray">
-              主题：{project.topic} · 画风：{project.stylePreset.name} · 水印：
-              {project.watermarkText}
+              {getLearningProfile(project.learningProfile).name} · {project.topic} · {project.stylePreset.name}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {cards.length > 0 && (
+            {cards.length > 0 && designSaveState !== "saved" && <span role="status" className="text-xs text-misty-gray">{designSaveState === "saving" ? "样式保存中，保存后即可开始学习…" : "请先重新保存样式，再开始学习。"}</span>}
+            {cards.length > 0 && designSaveState === "saved" && (
               <Link
                 href={`/projects/${project.id}/play`}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-coral-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-transform hover:opacity-95 active:scale-[0.98]"
               >
                 <Gamepad2 className="h-4 w-4" />
-                亲子点读闯关教室
+                开始学习与复习
               </Link>
             )}
 
@@ -613,6 +634,7 @@ export function ProjectWorkbench({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
+                aria-pressed={isActive}
                 className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left transition-all ${
                   isActive
                     ? "border-acorn-brown bg-acorn-brown text-cream-paper shadow-sm"
@@ -639,6 +661,7 @@ export function ProjectWorkbench({
 
         {banner && (
           <div
+            role={banner.tone === "error" ? "alert" : "status"}
             className={`mt-4 rounded-2xl px-4 py-3 text-xs font-medium leading-relaxed ${
               banner.tone === "error"
                 ? "bg-coral-red-soft text-coral-red"
@@ -709,6 +732,10 @@ export function ProjectWorkbench({
             </div>
           ) : (
             <>
+              <div role="status" className="flex items-center justify-between gap-3 text-xs text-misty-gray">
+                <span>{designSaveState === "saving" ? "正在保存样式…" : designSaveState === "error" ? "样式尚未保存" : "样式已保存 · 打印和学习会使用这套设计"}</span>
+                {designSaveState === "error" && <button type="button" className="rounded-lg border border-coral-red px-3 py-2 text-coral-red" onClick={() => handleDesignChange(cardDesign)}>重新保存</button>}
+              </div>
               <CardDesignStudio
                 cards={cards.map(mapCardRecordToCanvasData)}
                 topic={project.topic}
@@ -732,7 +759,7 @@ export function ProjectWorkbench({
 
                 {showFullDeckGallery && (
                   <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                    {cards.map((card, idx) => (
+                    {cards.slice(0, galleryCount).map((card, idx) => (
                       <div key={`deck-${card.id}`} className="space-y-1.5">
                         <WordCardCanvas
                           card={mapCardRecordToCanvasData(card)}
@@ -762,6 +789,7 @@ export function ProjectWorkbench({
                     ))}
                   </div>
                 )}
+                {showFullDeckGallery && cards.length > galleryCount && <button type="button" onClick={() => setGalleryCount((count) => count + 12)} className="mt-4 rounded-xl border border-cream-border px-4 py-3 text-sm">再显示 12 张词卡</button>}
               </div>
             </>
           )}
@@ -778,6 +806,7 @@ export function ProjectWorkbench({
             <>
               <GrowthExportPanel
                 projectId={project.id}
+                learningProfile={project.learningProfile}
                 title={project.title}
                 topic={project.topic}
                 accent={accent}

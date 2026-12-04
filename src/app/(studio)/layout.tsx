@@ -1,4 +1,4 @@
-import { StudioNav } from "@/components/layout/StudioNav";
+import { StudioShell } from "@/components/layout/StudioShell";
 
 export default function StudioLayout({
   children,
@@ -6,9 +6,6 @@ export default function StudioLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <>
-      <StudioNav />
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
-    </>
+    <StudioShell>{children}</StudioShell>
   );
 }
