@@ -28,11 +28,13 @@ import {
 } from "@/lib/phonics/schema";
 import type { BatchImageJobState } from "@/lib/ai/imageService";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
+import { CardDesignStudio } from "@/components/studio/CardDesignStudio";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
 import type { ExportResult } from "@/lib/export/playwrightExporter";
 import {
-  CARD_TEMPLATES,
-  normalizeCardTemplate,
+  designConfigToQueryString,
+  normalizeCardDesign,
+  type CardDesignConfig,
   type CardTemplateId,
 } from "@/lib/theme/cardTemplates";
 
@@ -69,6 +71,7 @@ export interface WorkbenchProject {
   topic: string;
   accent: string;
   cardTemplate?: CardTemplateId;
+  cardDesign?: CardDesignConfig;
   watermarkText: string;
   stylePreset: {
     id: string;
@@ -136,9 +139,11 @@ export function ProjectWorkbench({
   const [startingBatch, setStartingBatch] = useState(false);
   const [exportingType, setExportingType] = useState<string | null>(null);
   const [lastExport, setLastExport] = useState<ExportResult | null>(null);
-  const [showCanvasGallery, setShowCanvasGallery] = useState(true);
-  const [cardTemplate, setCardTemplate] = useState<CardTemplateId>(
-    normalizeCardTemplate(initialProject.cardTemplate)
+  const [showCanvasGallery, setShowCanvasGallery] = useState(false);
+  const [cardDesign, setCardDesign] = useState<CardDesignConfig>(
+    normalizeCardDesign(
+      initialProject.cardDesign ?? { template: initialProject.cardTemplate }
+    )
   );
 
   const verifiedCount = cards.filter((c) => c.ipaVerified).length;
@@ -262,12 +267,15 @@ export function ProjectWorkbench({
     }
   }
 
-  async function handleTemplateChange(nextTemplate: CardTemplateId) {
-    setCardTemplate(nextTemplate);
+  async function handleDesignChange(nextDesign: CardDesignConfig) {
+    setCardDesign(nextDesign);
     await fetch(`/api/projects/${project.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cardTemplate: nextTemplate }),
+      body: JSON.stringify({
+        cardTemplate: nextDesign.template,
+        cardDesign: nextDesign,
+      }),
     });
   }
 
@@ -282,7 +290,12 @@ export function ProjectWorkbench({
       const res = await fetch(`/api/projects/${project.id}/export`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ format, pdfMode, template: cardTemplate }),
+        body: JSON.stringify({
+          format,
+          pdfMode,
+          template: cardDesign.template,
+          design: cardDesign,
+        }),
       });
       const data = (await res.json()) as {
         result?: ExportResult;
@@ -741,44 +754,19 @@ export function ProjectWorkbench({
             </button>
           </div>
 
-          {/* Signature Card Template Picker */}
-          <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
-            {CARD_TEMPLATES.map((tplOption) => {
-              const active = cardTemplate === tplOption.id;
-              return (
-                <button
-                  key={tplOption.id}
-                  type="button"
-                  onClick={() => handleTemplateChange(tplOption.id)}
-                  className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
-                    active
-                      ? "border-acorn-brown bg-cream-paper shadow-xs ring-2 ring-acorn-brown/15"
-                      : "border-cream-border bg-cream-card hover:border-acorn-brown/40"
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-acorn-brown">
-                      {tplOption.name}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      {tplOption.previewSwatches.map((hex, sIdx) => (
-                        <span
-                          key={`${tplOption.id}-sw-${sIdx}`}
-                          style={{ backgroundColor: hex }}
-                          className="h-3.5 w-3.5 rounded-full border border-black/10"
-                        />
-                      ))}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] leading-snug text-misty-gray">
-                    {tplOption.subtitle}
-                  </p>
-                </button>
-              );
-            })}
+          {/* Full 8-Template × 6-Palette Interactive Design Studio */}
+          <div className="mt-5">
+            <CardDesignStudio
+              cards={cards.map(mapCardRecordToCanvasData)}
+              topic={project.topic}
+              accent={project.accent === "UK" ? "UK" : "US"}
+              watermarkText={project.watermarkText}
+              design={cardDesign}
+              onChangeDesign={handleDesignChange}
+            />
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-cream-border pt-5">
             <button
               type="button"
               disabled={exportingType !== null}
@@ -826,7 +814,7 @@ export function ProjectWorkbench({
             </button>
 
             <a
-              href={`/render/pdf/${project.id}?template=${cardTemplate}`}
+              href={`/render/pdf/${project.id}?${designConfigToQueryString(cardDesign)}`}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 rounded-xl border border-cream-border px-3 py-2 text-xs text-misty-gray hover:text-acorn-brown"
@@ -873,14 +861,14 @@ export function ProjectWorkbench({
                     cardIndex={idx}
                     totalCards={cards.length}
                     variant="preview"
-                    template={cardTemplate}
+                    design={cardDesign}
                   />
                   <div className="flex items-center justify-between px-1 text-[11px] text-misty-gray">
                     <span className="font-phonics font-semibold text-acorn-brown">
                       #{idx + 1} {card.word}
                     </span>
                     <a
-                      href={`/render/xhs/${card.id}?template=${cardTemplate}`}
+                      href={`/render/xhs/${card.id}?${designConfigToQueryString(cardDesign)}`}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 hover:text-acorn-brown"

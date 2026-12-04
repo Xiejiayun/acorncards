@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db/prisma";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
-import { normalizeCardTemplate } from "@/lib/theme/cardTemplates";
+import { getProjectDesignConfig } from "@/lib/ai/settings";
+import { parseDesignFromSearchParams } from "@/lib/theme/cardTemplates";
 
 export const dynamic = "force-dynamic";
 
@@ -11,10 +12,10 @@ export default async function RenderXhsCardPage({
   searchParams,
 }: {
   params: Promise<{ cardId: string }>;
-  searchParams: Promise<{ template?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { cardId } = await params;
-  const { template: queryTemplate } = await searchParams;
+  const query = await searchParams;
 
   const card = await prisma.cardItem.findUnique({
     where: { id: cardId },
@@ -35,9 +36,11 @@ export default async function RenderXhsCardPage({
     notFound();
   }
 
-  const activeTemplate = normalizeCardTemplate(
-    queryTemplate ?? card.project.cardTemplate
+  const savedDesign = await getProjectDesignConfig(
+    card.project.id,
+    card.project.cardTemplate
   );
+  const effectiveDesign = parseDesignFromSearchParams(query, savedDesign);
 
   const cardIndex = card.project.cards.findIndex((c) => c.id === card.id);
   const totalCards = card.project.cards.length;
@@ -57,7 +60,7 @@ export default async function RenderXhsCardPage({
         totalCards={totalCards}
         variant="xhs"
         face="full"
-        template={activeTemplate}
+        design={effectiveDesign}
       />
     </div>
   );

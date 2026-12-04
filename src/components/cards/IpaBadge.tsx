@@ -5,7 +5,11 @@ export interface IpaBadgeProps {
   accent: "US" | "UK";
   verified?: boolean;
   size?: "xhs" | "pdf" | "preview";
-  tone?: "warm" | "forest" | "meadow";
+  primaryColor?: string;
+  secondaryColor?: string;
+  secondarySoft?: string;
+  borderColor?: string;
+  solidBadge?: boolean;
 }
 
 export function IpaBadge({
@@ -13,30 +17,24 @@ export function IpaBadge({
   accent,
   verified = true,
   size = "preview",
-  tone = "warm",
+  primaryColor = "#6B4E3D",
+  secondaryColor = "#4E6F4A",
+  secondarySoft = "#E6EFE2",
+  borderColor = "#DFCCA8",
+  solidBadge = false,
 }: IpaBadgeProps) {
   if (!phonetic.trim()) return null;
 
   const isXhs = size === "xhs";
   const isPdf = size === "pdf";
 
-  const pillBg =
-    tone === "forest"
-      ? "bg-[#4E6F4A] text-[#FAF5EB]"
-      : tone === "meadow"
-        ? "bg-[#D95D4B] text-white"
-        : "bg-[#E6EFE2] text-[#4E6F4A]";
-
-  const borderStyle =
-    tone === "forest"
-      ? "border-[#4E6F4A]/25 bg-[#FFFDF8]"
-      : tone === "meadow"
-        ? "border-[#E9C9A8] bg-[#FFFDF8]"
-        : "border-[#DFCFAF] bg-[#FFFDF7]";
-
   return (
     <div
-      className={`inline-flex items-center rounded-full border shadow-[0_2px_6px_rgba(107,78,61,0.06)] ${borderStyle} ${
+      style={{
+        borderColor,
+        backgroundColor: "#FFFDF9",
+      }}
+      className={`inline-flex items-center rounded-full border shadow-[0_2px_6px_rgba(107,78,61,0.06)] ${
         isXhs
           ? "gap-2.5 px-4 py-1.5"
           : isPdf
@@ -45,7 +43,11 @@ export function IpaBadge({
       }`}
     >
       <span
-        className={`font-phonics inline-flex items-center gap-1 rounded-full font-bold ${pillBg} ${
+        style={{
+          backgroundColor: solidBadge ? primaryColor : secondarySoft,
+          color: solidBadge ? "#FFFFFF" : secondaryColor,
+        }}
+        className={`font-phonics inline-flex items-center gap-1 rounded-full font-bold ${
           isXhs
             ? "px-2.5 py-0.5 text-[12px]"
             : isPdf
@@ -74,7 +76,8 @@ export function IpaBadge({
         {accent === "UK" ? "英 UK" : "美 US"}
       </span>
       <span
-        className={`font-ipa tracking-wide text-[#5C4233] ${
+        style={{ color: primaryColor }}
+        className={`font-ipa tracking-wide ${
           isXhs ? "text-[22px]" : isPdf ? "text-[11.5px]" : "text-[15px]"
         }`}
       >
@@ -82,7 +85,11 @@ export function IpaBadge({
       </span>
       {verified && (
         <span
-          className={`inline-flex items-center justify-center rounded-full bg-[#6A8E62]/15 font-bold text-[#4E6F4A] ${
+          style={{
+            backgroundColor: secondarySoft,
+            color: secondaryColor,
+          }}
+          className={`inline-flex items-center justify-center rounded-full font-bold ${
             isXhs
               ? "h-5 w-5 text-[11px]"
               : isPdf

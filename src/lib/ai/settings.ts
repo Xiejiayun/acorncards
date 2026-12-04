@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/db/prisma";
 import { DEFAULT_WATERMARK_TEXT } from "@/lib/theme/tokens";
+import {
+  normalizeCardDesign,
+  type CardDesignConfig,
+} from "@/lib/theme/cardTemplates";
 
 export type LLMProviderType = "openai-compatible" | "gemini-native";
 export type ImageProviderType =
@@ -116,4 +120,42 @@ export async function updateAppSettings(
   );
 
   return getAppSettings();
+}
+
+export async function getProjectDesignConfig(
+  projectId: string,
+  fallbackTemplate?: string
+): Promise<CardDesignConfig> {
+  const row = await prisma.appSetting.findUnique({
+    where: { key: `project_design:${projectId}` },
+  });
+  if (row) {
+    try {
+      const parsed = JSON.parse(row.value) as Partial<CardDesignConfig>;
+      return normalizeCardDesign({
+        ...parsed,
+        template: parsed.template ?? (fallbackTemplate as CardDesignConfig["template"]),
+      });
+    } catch {
+      // Fallback below
+    }
+  }
+  return normalizeCardDesign({
+    template: fallbackTemplate as CardDesignConfig["template"],
+  });
+}
+
+export async function saveProjectDesignConfig(
+  projectId: string,
+  partial: Partial<CardDesignConfig>,
+  currentTemplate?: string
+): Promise<CardDesignConfig> {
+  const existing = await getProjectDesignConfig(projectId, currentTemplate);
+  const merged = normalizeCardDesign({ ...existing, ...partial });
+  await prisma.appSetting.upsert({
+    where: { key: `project_design:${projectId}` },
+    update: { value: JSON.stringify(merged) },
+    create: { key: `project_design:${projectId}`, value: JSON.stringify(merged) },
+  });
+  return merged;
 }

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db/prisma";
-import { normalizeCardTemplate } from "@/lib/theme/cardTemplates";
+import { getProjectDesignConfig } from "@/lib/ai/settings";
 import { ProjectWorkbench } from "@/components/studio/ProjectWorkbench";
 
 export const dynamic = "force-dynamic";
@@ -28,11 +28,17 @@ export default async function ProjectDetailPage({
     notFound();
   }
 
+  const cardDesign = await getProjectDesignConfig(
+    project.id,
+    project.cardTemplate
+  );
+
   return (
     <ProjectWorkbench
       initialProject={{
         ...project,
-        cardTemplate: normalizeCardTemplate(project.cardTemplate),
+        cardTemplate: cardDesign.template,
+        cardDesign,
         cards: project.cards.map((c) => ({
           ...c,
           images: c.images.map((img) => ({

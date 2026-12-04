@@ -10,7 +10,8 @@ import {
   mapCardRecordToCanvasData,
   mirrorGridForDuplexBack,
 } from "@/lib/export/cardMapper";
-import { normalizeCardTemplate } from "@/lib/theme/cardTemplates";
+import { getProjectDesignConfig } from "@/lib/ai/settings";
+import { parseDesignFromSearchParams } from "@/lib/theme/cardTemplates";
 
 export const dynamic = "force-dynamic";
 
@@ -35,11 +36,11 @@ export default async function RenderPdfProjectPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ mode?: string; template?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { projectId } = await params;
-  const { mode, template: queryTemplate } = await searchParams;
-  const isDuplex = mode === "duplex";
+  const query = await searchParams;
+  const isDuplex = query.mode === "duplex";
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -57,9 +58,11 @@ export default async function RenderPdfProjectPage({
     notFound();
   }
 
-  const activeTemplate = normalizeCardTemplate(
-    queryTemplate ?? project.cardTemplate
+  const savedDesign = await getProjectDesignConfig(
+    project.id,
+    project.cardTemplate
   );
+  const effectiveDesign = parseDesignFromSearchParams(query, savedDesign);
 
   const accent = project.accent === "UK" ? "UK" : "US";
   const indexedCards: IndexedCard[] = project.cards.map((card, index) => ({
@@ -149,7 +152,7 @@ export default async function RenderPdfProjectPage({
                     totalCards={indexedCards.length}
                     variant="pdf"
                     face={sheet.face}
-                    template={activeTemplate}
+                    design={effectiveDesign}
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-[#FDF8F0]/40 text-[10px] text-[#9E948B]">
