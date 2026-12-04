@@ -22,12 +22,13 @@ describe("Zero-Dep ZIP Builder & XHS Copywriter", () => {
     expect(zip.readUInt16LE(zip.length - 12)).toBe(2);
   });
 
-  it("generates 3 viral XHS titles, emoji body, and parenting hashtags", () => {
+  it("generates factual titles and profile-appropriate sharing text", () => {
     const copy = generateXhsCopywriting({
       title: "甜蜜水果启蒙",
       topic: "Fruits 水果",
       accent: "US",
       watermarkText: "@橡果词卡 · AcornCards",
+      learningProfile: "preschool",
       cards: [
         {
           word: "apple",
@@ -44,6 +45,16 @@ describe("Zero-Dep ZIP Builder & XHS Copywriter", () => {
     expect(copy.body).toContain("apple");
     expect(copy.body).toContain("/ˈæp.əl/");
     expect(copy.hashtags).toContain("#自然拼读");
-    expect(copy.fullPostText).toContain("推荐爆款标题");
+    expect(copy.fullPostText).toContain("分享标题");
+    expect(copy.fullPostText).not.toContain("0 错音标");
+    expect(copy.fullPostText).not.toContain("半小时");
+  });
+
+  it("does not put preschool, unverified performance or giveaway claims in adult exports", () => {
+    const copy = generateXhsCopywriting({ title: "会议词汇", topic: "Workplace", accent: "UK", watermarkText: "", learningProfile: "work", cards: [{ word: "agenda", meaningZh: "议程", phoneticUS: "", phoneticUK: "", exampleEn: "Could you share the agenda?", exampleZh: "你能分享一下议程吗？" }] });
+    expect(copy.body).toContain("职场沟通");
+    expect(copy.hashtags).toContain("#职场英语");
+    expect(copy.fullPostText).not.toMatch(/宝宝|宝妈|3–6|亲子|0 错|领取|发你/);
+    expect(copy.body).toContain("agenda");
   });
 });

@@ -18,11 +18,14 @@ import {
 import {
   CARD_PALETTES,
   CARD_TEMPLATES,
+  TEMPLATE_COLLECTIONS,
+  TEMPLATE_COLLECTION_MAP,
   designConfigToQueryString,
   type CardDesignConfig,
   type CardFontScale,
   type CardPaletteId,
   type CardTemplateId,
+  type TemplateCollection,
 } from "@/lib/theme/cardTemplates";
 
 export interface CardDesignStudioProps {
@@ -44,12 +47,16 @@ export function CardDesignStudio({
 }: CardDesignStudioProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [compareAllMode, setCompareAllMode] = useState(false);
+  const [collection, setCollection] = useState<TemplateCollection>("all");
   const [previewFace, setPreviewFace] = useState<"full" | "front" | "back">(
     "full"
   );
 
   const safeIndex = Math.min(selectedIndex, Math.max(0, cards.length - 1));
   const activeCard = cards[safeIndex];
+  const visibleTemplates = CARD_TEMPLATES.filter((template) =>
+    collection === "all" || TEMPLATE_COLLECTION_MAP[template.id] === collection
+  );
 
   if (!activeCard) {
     return null;
@@ -73,11 +80,11 @@ export function CardDesignStudio({
     >;
     label: string;
   }> = [
-    { key: "showSoundCues", label: "自然拼读圆点/弧线" },
+    { key: "showSoundCues", label: "拼读 / 音节提示" },
     { key: "showLetterStamp", label: "首字母印章" },
     { key: "showIpa", label: "权威 IPA 音标" },
     { key: "showMeaning", label: "中文释义与词性" },
-    { key: "showExample", label: "亲子共读例句卡" },
+    { key: "showExample", label: "双语情境例句" },
     { key: "showWatermark", label: "品牌水印" },
   ];
 
@@ -87,11 +94,12 @@ export function CardDesignStudio({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cream-border bg-cream-paper/80 px-4 py-3">
         <div className="flex items-center gap-2 text-xs font-semibold text-acorn-brown">
           <Sparkles className="h-4 w-4 text-coral-red" />
-          <span>8 大精选版式 × 6 套绘本配色 = 48 种爆款视觉组合</span>
+          <span>{CARD_TEMPLATES.length} 种版式 · {CARD_PALETTES.length} 套配色 · 找到适合自己的学习风格</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            aria-pressed={compareAllMode}
             onClick={() => setCompareAllMode((prev) => !prev)}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
               compareAllMode
@@ -100,9 +108,21 @@ export function CardDesignStudio({
             }`}
           >
             <LayoutGrid className="h-3.5 w-3.5" />
-            {compareAllMode ? "返回精细定制面板" : "一键全景对比全部 8 套样式"}
+            {compareAllMode ? "返回定制面板" : "打开样式对比"}
           </button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2" role="group" aria-label="按学习场景筛选版式">
+        {TEMPLATE_COLLECTIONS.map((item) => (
+          <button key={item.id} type="button" aria-pressed={collection === item.id}
+            onClick={() => setCollection(item.id)}
+            className={`min-h-10 rounded-full border px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acorn-brown ${collection === item.id
+              ? "border-acorn-brown bg-acorn-brown text-white"
+              : "border-cream-border bg-white text-acorn-brown hover:bg-cream-paper"}`}>
+            {item.name}
+          </button>
+        ))}
       </div>
 
       {compareAllMode ? (
@@ -114,6 +134,7 @@ export function CardDesignStudio({
                 对比词卡：
               </span>
               <select
+                aria-label="选择对比词卡"
                 value={safeIndex}
                 onChange={(e) => setSelectedIndex(Number(e.target.value))}
                 className="rounded-xl border border-cream-border bg-cream-card px-3 py-1.5 font-phonics text-xs font-bold text-acorn-brown"
@@ -133,6 +154,8 @@ export function CardDesignStudio({
                   type="button"
                   onClick={() => patchDesign({ palette: pal.id })}
                   title={pal.name}
+                  aria-pressed={design.palette === pal.id}
+                  disabled={design.template === "high-contrast"}
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-all ${
                     design.palette === pal.id
                       ? "border-acorn-brown bg-acorn-brown text-cream-paper"
@@ -150,7 +173,7 @@ export function CardDesignStudio({
           </div>
 
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {CARD_TEMPLATES.map((tpl) => {
+            {visibleTemplates.map((tpl) => {
               const isSelected = design.template === tpl.id;
               return (
                 <div
@@ -159,13 +182,16 @@ export function CardDesignStudio({
                     patchDesign({ template: tpl.id });
                   }}
                   role="button"
+                  aria-label={`采用${tpl.name}`}
+                  aria-pressed={isSelected}
                   tabIndex={0}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
                       patchDesign({ template: tpl.id });
                     }
                   }}
-                  className={`group cursor-pointer rounded-3xl border-2 p-2.5 transition-all ${
+                  className={`group cursor-pointer rounded-3xl border-2 p-2.5 transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acorn-brown ${
                     isSelected
                       ? "border-coral-red bg-coral-red-soft/40 shadow-md"
                       : "border-cream-border bg-cream-card hover:-translate-y-0.5 hover:border-acorn-brown/50 hover:shadow-sm"
@@ -214,20 +240,21 @@ export function CardDesignStudio({
               <div className="flex items-center justify-between">
                 <h3 className="flex items-center gap-1.5 text-sm font-bold text-acorn-brown">
                   <LayoutGrid className="h-4 w-4 text-coral-red" />
-                  1. 选择词卡版式模板（8 款精选）
+                  1. 选择词卡版式（{visibleTemplates.length} 款）
                 </h3>
               </div>
               <div className="grid gap-2.5 sm:grid-cols-2">
-                {CARD_TEMPLATES.map((tpl) => {
+                {visibleTemplates.map((tpl) => {
                   const active = design.template === tpl.id;
                   return (
                     <button
                       key={tpl.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() =>
                         patchDesign({ template: tpl.id as CardTemplateId })
                       }
-                      className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
+                      className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acorn-brown ${
                         active
                           ? "border-acorn-brown bg-cream-paper shadow-xs ring-2 ring-acorn-brown/15"
                           : "border-cream-border bg-cream-card hover:border-acorn-brown/40"
@@ -265,8 +292,9 @@ export function CardDesignStudio({
             <div className="space-y-2.5">
               <h3 className="flex items-center gap-1.5 text-sm font-bold text-acorn-brown">
                 <Palette className="h-4 w-4 text-forest-green" />
-                2. 自由搭配绘本配色方案（6 套色系）
+                2. 搭配配色（{CARD_PALETTES.length} 套色系）
               </h3>
+              {design.template === "high-contrast" && <p className="text-sm text-ink-brown">大字清晰卡固定使用黑白高对比配色，方便阅读和打印。</p>}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {CARD_PALETTES.map((pal) => {
                   const active = design.palette === pal.id;
@@ -274,11 +302,13 @@ export function CardDesignStudio({
                     <button
                       key={pal.id}
                       type="button"
+                      aria-pressed={design.template === "high-contrast" ? pal.id === "graphite" : active}
+                      disabled={design.template === "high-contrast"}
                       onClick={() =>
                         patchDesign({ palette: pal.id as CardPaletteId })
                       }
-                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
-                        active
+                      className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold transition-all disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acorn-brown ${
+                        (design.template === "high-contrast" ? pal.id === "graphite" : active)
                           ? "border-acorn-brown bg-cream-paper text-acorn-brown ring-2 ring-acorn-brown/15"
                           : "border-cream-border bg-cream-card text-ink-brown hover:border-acorn-brown/40"
                       }`}
@@ -318,6 +348,7 @@ export function CardDesignStudio({
                     <button
                       key={item.key}
                       type="button"
+                      aria-pressed={checked}
                       onClick={() => patchDesign({ [item.key]: !checked })}
                       className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
                         checked
@@ -338,7 +369,7 @@ export function CardDesignStudio({
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="text-xs font-semibold text-ink-brown">
-                  拼读字号：
+                  单词字号：
                 </span>
                 {(
                   [
@@ -350,6 +381,7 @@ export function CardDesignStudio({
                   <button
                     key={opt.id}
                     type="button"
+                    aria-pressed={design.fontScale === opt.id}
                     onClick={() => patchDesign({ fontScale: opt.id })}
                     className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
                       design.fontScale === opt.id
@@ -379,6 +411,7 @@ export function CardDesignStudio({
                     <button
                       key={f.id}
                       type="button"
+                      aria-pressed={previewFace === f.id}
                       onClick={() => setPreviewFace(f.id)}
                       className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
                         previewFace === f.id

@@ -20,6 +20,7 @@ import {
 } from "@/components/cards/CoverCardCanvas";
 import { generateXhsCopywriting } from "@/lib/export/copywriter";
 import type { ExportResult } from "@/lib/export/playwrightExporter";
+import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 import {
   designConfigToQueryString,
   type CardDesignConfig,
@@ -31,6 +32,7 @@ export interface GrowthExportPanelProps {
   topic: string;
   accent: "US" | "UK";
   watermarkText: string;
+  learningProfile?: string;
   design: CardDesignConfig;
   cards: Array<
     CoverPreviewCard & {
@@ -48,6 +50,7 @@ export function GrowthExportPanel({
   topic,
   accent,
   watermarkText,
+  learningProfile,
   design,
   cards,
 }: GrowthExportPanelProps) {
@@ -65,9 +68,10 @@ export function GrowthExportPanel({
         topic,
         accent,
         watermarkText,
+        learningProfile,
         cards,
       }),
-    [title, topic, accent, watermarkText, cards]
+    [title, topic, accent, watermarkText, cards, learningProfile]
   );
 
   async function runExport(
@@ -109,7 +113,7 @@ export function GrowthExportPanel({
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 1800);
     } catch {
-      // ignore
+      setErrorText("复制失败，请选择下方文案后手动复制。");
     }
   }
 
@@ -121,13 +125,13 @@ export function GrowthExportPanel({
           <div>
             <span className="inline-flex items-center gap-1 rounded-full bg-coral-red-soft px-3 py-0.5 text-xs font-bold text-coral-red">
               <Sparkles className="h-3.5 w-3.5" />
-              一鱼五吃 · 完整变现资料包
+              学习、打印与分享
             </span>
             <h3 className="mt-2 text-lg font-extrabold text-acorn-brown">
-              一键打包全部小红书图文 + 封面尾页 + A4 闪卡 + 描红练习纸 + 爆款文案
+              把词卡带到屏幕之外
             </h3>
             <p className="mt-1 text-xs text-misty-gray">
-              搭载暖启动 Chromium 引擎与内容指纹缓存，重复导出可实现毫秒级极速返回。
+              图片、封面、A4 词卡、练习纸与分享文案，按需导出或打包保存。
             </p>
           </div>
           <button
@@ -142,7 +146,7 @@ export function GrowthExportPanel({
               <Archive className="h-4 w-4" />
             )}
             {exportingKey === "bundle_zip"
-              ? "正在极速渲染并打包 ZIP..."
+              ? "正在制作并打包 ZIP..."
               : "一键导出完整资料包 (.zip)"}
           </button>
         </div>
@@ -174,7 +178,7 @@ export function GrowthExportPanel({
             ) : (
               <Sparkles className="h-3.5 w-3.5 text-amber-600" />
             )}
-            爆款封面 + 引流尾页
+            主题封面 + 学习尾页
           </button>
 
           <button
@@ -252,7 +256,7 @@ export function GrowthExportPanel({
         </div>
 
         {errorText && (
-          <div className="mt-4 rounded-xl bg-coral-red-soft px-4 py-2.5 text-xs text-coral-red">
+          <div role="alert" className="mt-4 rounded-xl bg-coral-red-soft px-4 py-2.5 text-xs text-coral-red">
             {errorText}
           </div>
         )}
@@ -263,7 +267,7 @@ export function GrowthExportPanel({
               <span>
                 导出成功：{lastResult.files.length} 个文件 · 耗时{" "}
                 {lastResult.durationMs}ms
-                {lastResult.cached ? " ⚡ 缓存秒出" : ""}
+                {lastResult.cached ? " · 已复用相同内容的导出" : ""}
               </span>
               <span className="font-normal text-ink-brown/70">
                 本地路径：{lastResult.outputDir}
@@ -294,7 +298,7 @@ export function GrowthExportPanel({
         {/* Cover & Tail Preview (7 cols) */}
         <div className="space-y-3 lg:col-span-7">
           <h4 className="text-sm font-bold text-acorn-brown">
-            小红书爆款封面 & 私域引流尾页实时预览
+            主题封面与学习尾页预览
           </h4>
           <div className="grid gap-4 sm:grid-cols-2">
             <CoverCardCanvas
@@ -303,6 +307,7 @@ export function GrowthExportPanel({
               accent={accent}
               watermarkText={watermarkText}
               totalCards={cards.length}
+              ageTag={learningProfile ? getLearningProfile(learningProfile).name : "英语学习词卡"}
               cards={cards}
               design={design}
               variant="preview"
@@ -322,7 +327,7 @@ export function GrowthExportPanel({
         <div className="space-y-3 rounded-3xl border border-cream-border bg-cream-card p-5 lg:col-span-5">
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-bold text-acorn-brown">
-              小红书爆款笔记文案（一键复制）
+              分享文案（一键复制）
             </h4>
             <button
               type="button"
@@ -342,7 +347,7 @@ export function GrowthExportPanel({
 
           <div className="space-y-2">
             <p className="text-[11px] font-semibold text-misty-gray">
-              3 套高点击标题候选：
+              3 种标题参考：
             </p>
             {copywriting.titles.map((t, idx) => (
               <button

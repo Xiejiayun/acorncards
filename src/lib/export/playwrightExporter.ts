@@ -11,6 +11,8 @@ import {
 } from "@/lib/export/browserPool";
 import { buildZipBuffer, type ZipEntryInput } from "@/lib/export/zipBuilder";
 import { generateXhsCopywriting } from "@/lib/export/copywriter";
+import { getProjectDesignConfig } from "@/lib/ai/settings";
+import { designConfigToQueryString, parseDesignFromSearchParams } from "@/lib/theme/cardTemplates";
 
 export { launchHeadlessBrowser };
 
@@ -30,21 +32,18 @@ export async function waitForPageReady(page: Page): Promise<void> {
     `,
   });
 
+  // Wait on actual rendering dependencies, not an extra 500 ms of network
+  // silence (which dev-server connections and unrelated requests can delay).
+  await page.waitForFunction(
+    () => document.fonts.status === "loaded" && Array.from(document.images).every((img) => img.complete),
+    undefined,
+    { timeout: 30000 }
+  );
   await page.evaluate(async () => {
     document.querySelectorAll("nextjs-portal").forEach((el) => el.remove());
-    if (document.fonts && document.fonts.ready) {
-      await document.fonts.ready;
-    }
-    const imgs = Array.from(document.images);
-    await Promise.all(
-      imgs.map((img) => {
-        if (img.complete) return Promise.resolve();
-        return new Promise<void>((resolve) => {
-          img.addEventListener("load", () => resolve(), { once: true });
-          img.addEventListener("error", () => resolve(), { once: true });
-        });
-      })
-    );
+    const failed = Array.from(document.images).filter((img) => img.naturalWidth === 0);
+    if (failed.length) throw new Error(`导出图片加载失败（${failed.length} 张），请检查素材后重试`);
+    await Promise.all(Array.from(document.images).map((img) => img.decode()));
   });
 }
 
@@ -97,6 +96,8 @@ function tryReadCachedManifest(
     for (const file of manifest.files) {
       const abs = path.join(DATA_DIR, ...file.relativePath.split("/"));
       if (!fs.existsSync(abs)) return null;
+      const stat = fs.statSync(abs);
+      if (!stat.isFile() || stat.size === 0 || stat.size !== file.sizeBytes) return null;
     }
     return manifest.files;
   } catch {
@@ -112,6 +113,16 @@ function writeCachedManifest(cacheDir: string, files: ExportedFileInfo[]): void 
   );
 }
 
+async function getEffectiveDesignQuery(
+  project: { id: string; cardTemplate: string },
+  params: { template?: string; designQuery?: string }
+): Promise<string> {
+  const saved = await getProjectDesignConfig(project.id, project.cardTemplate);
+  const query = new URLSearchParams(params.designQuery);
+  if (params.template && !query.has("template")) query.set("template", params.template);
+  return designConfigToQueryString(parseDesignFromSearchParams(Object.fromEntries(query), saved));
+}
+
 export async function exportProjectXhsPngs(params: {
   projectId: string;
   baseUrl: string;
@@ -125,7 +136,7 @@ export async function exportProjectXhsPngs(params: {
     include: {
       cards: {
         orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: { images: { select: { id: true, filePath: true } } },
+        include: { images: { select: { id: true, filePath: true }, orderBy: { createdAt: "desc" } } },
       },
     },
   });
@@ -138,19 +149,22 @@ export async function exportProjectXhsPngs(params: {
   }
 
   const effectiveTemplate = params.template || project.cardTemplate;
+  const effectiveDesignQuery = await getEffectiveDesignQuery(project, params);
   const fingerprint = computeExportFingerprint({
-    v: 2,
+    v: 3,
     format: "xhs_png",
     topic: project.topic,
     accent: project.accent,
+    learningProfile: project.learningProfile,
     watermarkText: project.watermarkText,
     template: effectiveTemplate,
-    designQuery: params.designQuery ?? "",
+    designQuery: effectiveDesignQuery,
     cards: project.cards.map((c) => ({
       id: c.id,
       word: c.word,
       phoneticUS: c.phoneticUS,
       phoneticUK: c.phoneticUK,
+      ipaVerified: c.ipaVerified,
       phonicsJson: c.phonicsJson,
       meaningZh: c.meaningZh,
       partOfSpeech: c.partOfSpeech,
@@ -168,7 +182,7 @@ export async function exportProjectXhsPngs(params: {
     .split(path.sep)
     .join("/");
 
-  // Instant <5ms cache hit when content is unchanged
+  // Reuse rendered files only when their content and resolved design match.
   if (!params.force) {
     const cachedFiles = tryReadCachedManifest(xhsDir);
     if (cachedFiles) {
@@ -213,12 +227,12 @@ export async function exportProjectXhsPngs(params: {
     // Single-navigation batch rendering: loads SSR data, fonts & CSS ONCE for all cards
     const qs = new URLSearchParams();
     qs.set("template", effectiveTemplate);
-    if (params.designQuery) {
-      const extra = new URLSearchParams(params.designQuery);
+    if (effectiveDesignQuery) {
+      const extra = new URLSearchParams(effectiveDesignQuery);
       extra.forEach((v, k) => qs.set(k, v));
     }
     const batchUrl = `${params.baseUrl.replace(/\/+$/, "")}/render/xhs-batch/${project.id}?${qs.toString()}`;
-    await page.goto(batchUrl, { waitUntil: "networkidle", timeout: 60000 });
+    await page.goto(batchUrl, { waitUntil: "load", timeout: 60000 });
     await waitForPageReady(page);
 
     const files: ExportedFileInfo[] = [];
@@ -294,7 +308,7 @@ export async function exportProjectA4Pdf(params: {
     include: {
       cards: {
         orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: { images: { select: { id: true, filePath: true } } },
+        include: { images: { select: { id: true, filePath: true }, orderBy: { createdAt: "desc" } } },
       },
     },
   });
@@ -307,21 +321,24 @@ export async function exportProjectA4Pdf(params: {
   }
 
   const effectiveTemplate = params.template || project.cardTemplate;
+  const effectiveDesignQuery = await getEffectiveDesignQuery(project, params);
   const fingerprint = computeExportFingerprint({
-    v: 2,
+    v: 3,
     format: "a4_pdf",
     mode,
     title: project.title,
     topic: project.topic,
     accent: project.accent,
+    learningProfile: project.learningProfile,
     watermarkText: project.watermarkText,
     template: effectiveTemplate,
-    designQuery: params.designQuery ?? "",
+    designQuery: effectiveDesignQuery,
     cards: project.cards.map((c) => ({
       id: c.id,
       word: c.word,
       phoneticUS: c.phoneticUS,
       phoneticUK: c.phoneticUK,
+      ipaVerified: c.ipaVerified,
       phonicsJson: c.phonicsJson,
       meaningZh: c.meaningZh,
       partOfSpeech: c.partOfSpeech,
@@ -379,12 +396,12 @@ export async function exportProjectA4Pdf(params: {
     const qs = new URLSearchParams();
     qs.set("mode", mode);
     qs.set("template", effectiveTemplate);
-    if (params.designQuery) {
-      const extra = new URLSearchParams(params.designQuery);
+    if (effectiveDesignQuery) {
+      const extra = new URLSearchParams(effectiveDesignQuery);
       extra.forEach((v, k) => qs.set(k, v));
     }
     const url = `${params.baseUrl.replace(/\/+$/, "")}/render/pdf/${project.id}?${qs.toString()}`;
-    await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
+    await page.goto(url, { waitUntil: "load", timeout: 60000 });
     await waitForPageReady(page);
 
     const fileName = `${project.slug}-a4-${mode}.pdf`;
@@ -487,7 +504,7 @@ export async function exportProjectCoverAndTail(params: {
 
     const querySuffix = params.designQuery ? `?${params.designQuery}` : "";
     const url = `${params.baseUrl.replace(/\/+$/, "")}/render/cover/${project.id}${querySuffix}`;
-    await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
+    await page.goto(url, { waitUntil: "load", timeout: 60000 });
     await waitForPageReady(page);
 
     const targets = [
@@ -585,7 +602,7 @@ export async function exportProjectWorksheetPdf(params: {
 
     const querySuffix = params.designQuery ? `?${params.designQuery}` : "";
     const url = `${params.baseUrl.replace(/\/+$/, "")}/render/worksheet/${project.id}${querySuffix}`;
-    await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
+    await page.goto(url, { waitUntil: "load", timeout: 60000 });
     await waitForPageReady(page);
 
     const fileName = `${project.slug}-a4-tracing-worksheet.pdf`;
@@ -748,6 +765,7 @@ export async function exportProjectFullBundleZip(params: {
   const copy = generateXhsCopywriting({
     title: project.title,
     topic: project.topic,
+    learningProfile: project.learningProfile,
     accent: project.accent === "UK" ? "UK" : "US",
     watermarkText: project.watermarkText,
     cards: project.cards,

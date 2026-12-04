@@ -1,8 +1,9 @@
-﻿import React from "react";
+import React from "react";
 import type { PhonicsSyllable } from "@/lib/phonics/schema";
 import { AcornEmblem, AcornIcon } from "@/components/cards/AcornEmblem";
 import { PhonicsWord } from "@/components/cards/PhonicsWord";
 import { IpaBadge } from "@/components/cards/IpaBadge";
+import { TextCardCanvas } from "@/components/cards/TextCardCanvas";
 import {
   CardBackdropDecor,
   CardIllustrationStage,
@@ -12,6 +13,7 @@ import {
 } from "@/components/cards/CardFrames";
 import {
   getCardPalette,
+  isTextCardTemplate,
   normalizeCardDesign,
   type CardDesignConfig,
   type CardTemplateId,
@@ -141,6 +143,12 @@ export function WordCardCanvas({
     showLetterStamp: cfg.showLetterStamp,
     syllableCount: Math.max(1, card.syllables.length),
   };
+
+  if (isTextCardTemplate(tpl)) {
+    return <TextCardCanvas card={card} topic={topic} accent={accent}
+      watermarkText={watermarkText} cardIndex={cardIndex} totalCards={totalCards}
+      variant={variant} face={face} activeSyllableIndex={activeSyllableIndex} config={cfg} />;
+  }
 
   return (
     <article

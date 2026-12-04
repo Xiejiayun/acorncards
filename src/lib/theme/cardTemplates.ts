@@ -6,7 +6,11 @@ export type CardTemplateId =
   | "kawaii-pastel"
   | "vintage-ticket"
   | "rainbow-phonics"
-  | "ocean-explorer";
+  | "ocean-explorer"
+  | "editorial"
+  | "study-notes"
+  | "travel-notes"
+  | "high-contrast";
 
 export type CardPaletteId =
   | "acorn-warm"
@@ -14,7 +18,9 @@ export type CardPaletteId =
   | "strawberry-milk"
   | "honey-butter"
   | "sky-cloud"
-  | "lavender-dream";
+  | "lavender-dream"
+  | "midnight-ink"
+  | "graphite";
 
 export type CardFontScale = "compact" | "standard" | "large";
 
@@ -49,6 +55,36 @@ export interface CardTemplateOption {
   tag: string;
   subtitle: string;
   previewSwatches: [string, string, string];
+}
+
+export const TEMPLATE_COLLECTIONS = [
+  { id: "all", name: "全部版式" },
+  { id: "playful", name: "趣味启蒙" },
+  { id: "study", name: "学习与备考" },
+  { id: "everyday", name: "日常与职场" },
+  { id: "accessible", name: "清晰易读" },
+] as const;
+
+export type TemplateCollection = (typeof TEMPLATE_COLLECTIONS)[number]["id"];
+
+export const TEMPLATE_COLLECTION_MAP: Record<CardTemplateId, Exclude<TemplateCollection, "all">> = {
+  storybook: "playful",
+  botanical: "everyday",
+  meadow: "study",
+  montessori: "accessible",
+  "kawaii-pastel": "playful",
+  "vintage-ticket": "everyday",
+  "rainbow-phonics": "study",
+  "ocean-explorer": "playful",
+  editorial: "everyday",
+  "study-notes": "study",
+  "travel-notes": "everyday",
+  "high-contrast": "accessible",
+};
+
+export function isTextCardTemplate(template: CardTemplateId): boolean {
+  return template === "editorial" || template === "study-notes" ||
+    template === "travel-notes" || template === "high-contrast";
 }
 
 export const CARD_TEMPLATES: readonly CardTemplateOption[] = [
@@ -115,6 +151,38 @@ export const CARD_TEMPLATES: readonly CardTemplateOption[] = [
     tag: "主题百搭",
     subtitle: "晴空星辰探险框 · 盾形徽章页眉 · 适合动物/交通/自然",
     previewSwatches: ["#F0F7FB", "#356284", "#E09F48"],
+  },
+  {
+    id: "editorial",
+    name: "极简杂志",
+    englishName: "Editorial",
+    tag: "成人阅读",
+    subtitle: "大字排印 · 清晰留白 · 以释义和语境为中心，无插画也完整",
+    previewSwatches: ["#F5F6F8", "#23354D", "#B04931"],
+  },
+  {
+    id: "study-notes",
+    name: "学霸笔记",
+    englishName: "Study Notes",
+    tag: "复习备考",
+    subtitle: "横线笔记纸 · 分区释义与例句 · 留下自己的记忆线索",
+    previewSwatches: ["#FFFCF5", "#345E80", "#D3DFE8"],
+  },
+  {
+    id: "travel-notes",
+    name: "旅行口袋卡",
+    englishName: "Pocket Passport",
+    tag: "实用表达",
+    subtitle: "护照式页眉 · 双语情境表达 · 随身携带的口语提示",
+    previewSwatches: ["#EFF5F1", "#285448", "#D8B471"],
+  },
+  {
+    id: "high-contrast",
+    name: "大字清晰卡",
+    englishName: "Clear Read",
+    tag: "全年龄易读",
+    subtitle: "固定黑白高对比 · 大字号 · 减少装饰，轻松阅读与打印",
+    previewSwatches: ["#FFFFFF", "#111111", "#444444"],
   },
 ] as const;
 
@@ -231,6 +299,38 @@ export const CARD_PALETTES: readonly CardPaletteOption[] = [
     ink: "#352C47",
     muted: "#9185A4",
     tape: "rgba(167, 142, 204, 0.52)",
+  },
+  {
+    id: "midnight-ink",
+    name: "午夜墨蓝",
+    paper: "#F5F6F8",
+    paperAlt: "#E5EAF0",
+    cardBg: "#FFFFFF",
+    border: "#B8C5D4",
+    primary: "#23354D",
+    secondary: "#335F54",
+    secondarySoft: "#E6F0EB",
+    vowel: "#A03D2B",
+    vowelSoft: "rgba(160, 61, 43, 0.12)",
+    ink: "#1F2937",
+    muted: "#526074",
+    tape: "rgba(77, 104, 138, 0.35)",
+  },
+  {
+    id: "graphite",
+    name: "纯净黑白",
+    paper: "#FFFFFF",
+    paperAlt: "#F1F1F1",
+    cardBg: "#FFFFFF",
+    border: "#767676",
+    primary: "#111111",
+    secondary: "#222222",
+    secondarySoft: "#EEEEEE",
+    vowel: "#111111",
+    vowelSoft: "rgba(0, 0, 0, 0.08)",
+    ink: "#111111",
+    muted: "#444444",
+    tape: "rgba(0, 0, 0, 0.12)",
   },
 ] as const;
 

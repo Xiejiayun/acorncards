@@ -1,49 +1,66 @@
+"use client";
+
 import Link from "next/link";
-import { BookOpen, Settings, Sparkles } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { BookOpen, Settings, Type } from "lucide-react";
 import { AcornIcon } from "@/components/cards/AcornEmblem";
 
-export function StudioNav() {
+export function StudioNav({
+  largeText,
+  onToggleReadingSize,
+}: {
+  largeText: boolean;
+  onToggleReadingSize: () => void;
+}) {
+  const pathname = usePathname();
   return (
-    <header className="sticky top-0 z-30 border-b border-cream-border bg-cream-paper/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-        <Link href="/" className="group flex items-center gap-2.5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-cream-border bg-cream-card shadow-xs transition-transform group-hover:scale-105">
+    <header className="sticky top-0 z-30 border-b border-cream-border bg-cream-paper/95 backdrop-blur-md">
+      <div className="mx-auto flex min-h-20 max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-8">
+        <Link
+          href="/"
+          className="flex items-center gap-2.5"
+          aria-label="AcornCards 橡果词卡首页"
+        >
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e6ecdc]">
             <AcornIcon className="h-6 w-6" />
           </span>
           <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-phonics text-lg font-extrabold tracking-tight text-acorn-brown">
-                AcornCards
-              </span>
-              <span className="rounded-full bg-forest-green-soft px-2 py-0.5 text-xs font-bold text-forest-green">
-                橡果词卡
-              </span>
-            </div>
-            <p className="text-[11px] text-misty-gray">
-              3–6岁绘本水彩英语启蒙 · AI 内容工厂
+            <span className="font-phonics text-xl font-bold tracking-tight text-forest-green">
+              AcornCards
+            </span>
+            <p className="text-[10px] tracking-[.15em] text-misty-gray">
+              橡果词卡 · 让好奇生长
             </p>
           </div>
         </Link>
-
-        <nav className="flex items-center gap-1 sm:gap-2">
+        <nav className="flex items-center gap-1" aria-label="主导航">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-ink-brown transition-colors hover:bg-cream-border/60"
+            aria-current={pathname === "/" ? "page" : undefined}
+            className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium ${pathname === "/" ? "bg-[#e9eee2] text-forest-green" : "hover:bg-cream-border/50"}`}
           >
-            <BookOpen className="h-4 w-4 text-acorn-brown" />
-            <span>项目工坊</span>
+            <BookOpen className="h-4 w-4" />
+            <span>学习工坊</span>
           </Link>
           <Link
             href="/settings"
-            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-semibold text-ink-brown transition-colors hover:bg-cream-border/60"
+            aria-current={pathname === "/settings" ? "page" : undefined}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm hover:bg-cream-border/50"
           >
-            <Settings className="h-4 w-4 text-acorn-brown" />
-            <span>模型与画风</span>
+            <Settings className="h-4 w-4" />
+            <span className="hidden sm:inline">设置</span>
+            <span className="sr-only sm:hidden">设置</span>
           </Link>
-          <span className="hidden items-center gap-1 rounded-full border border-coral-red/30 bg-coral-red-soft px-3 py-1 text-xs font-bold text-coral-red sm:inline-flex">
-            <Sparkles className="h-3.5 w-3.5" />
-            Studio Pro 2.0
-          </span>
+          <button
+            type="button"
+            onClick={onToggleReadingSize}
+            aria-pressed={largeText}
+            aria-label="大字阅读"
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs ${largeText ? "border-forest-green bg-forest-green text-white" : "border-cream-border hover:bg-cream-border/50"}`}
+          >
+            <Type className="h-4 w-4" />
+            <span className="hidden sm:inline">大字阅读</span>
+          </button>
         </nav>
       </div>
     </header>

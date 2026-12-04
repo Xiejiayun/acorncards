@@ -36,6 +36,7 @@ export async function POST(
         title: `${source.title} (副本)`,
         slug,
         topic: source.topic,
+        learningProfile: source.learningProfile,
         accent: source.accent,
         cardTemplate: source.cardTemplate,
         watermarkText: source.watermarkText,

@@ -1,4 +1,5 @@
 import type { VocabEntry } from "@/lib/phonics/schema";
+import type { LearningProfileId } from "@/lib/vocab/learningProfiles";
 
 export interface ImageGenRequest {
   prompt: string;
@@ -44,12 +45,14 @@ export interface LLMGenerateVocabRequest {
   count: number;
   accent: "US" | "UK";
   customWords?: string[];
+  learningProfile?: LearningProfileId;
 }
 
 export interface LLMGenerateVocabResult {
   items: VocabEntry[];
   modelUsed: string;
   source: "openai-compatible" | "gemini-native" | "offline-fallback";
+  notice?: string;
 }
 
 export interface LLMProvider {

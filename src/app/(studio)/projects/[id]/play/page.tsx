@@ -32,8 +32,10 @@ export default async function KidsPlayPage({
 
   return (
     <KidsPlayArena
+      key={project.id}
       projectId={project.id}
       title={project.title}
+      learningProfile={project.learningProfile}
       topic={project.topic}
       accent={project.accent === "UK" ? "UK" : "US"}
       watermarkText={project.watermarkText}

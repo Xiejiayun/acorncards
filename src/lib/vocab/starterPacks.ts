@@ -1,3 +1,6 @@
+import { STARTER_PACK_CATALOG, type StarterPackSummary } from "@/lib/vocab/starterPackCatalog";
+import { EXTENDED_PACK_CONTENT } from "@/lib/vocab/extendedPacks";
+
 export interface StarterCardSeed {
   word: string;
   meaningZh: string;
@@ -7,30 +10,13 @@ export interface StarterCardSeed {
   imagePromptSubject: string;
 }
 
-export interface StarterPackDefinition {
-  id: string;
-  title: string;
-  topic: string;
-  ageRange: string;
-  badge: string;
-  accentColor: string;
-  emoji: string;
-  recommendedTemplate: string;
-  description: string;
+export interface StarterPackDefinition extends StarterPackSummary {
   items: StarterCardSeed[];
 }
 
-export const STARTER_PACKS: readonly StarterPackDefinition[] = [
+const PACK_CONTENT: { id: string; items: StarterCardSeed[] }[] = [
   {
     id: "fruits",
-    title: "甜蜜水果启蒙 8 词",
-    topic: "Fruits 水果",
-    ageRange: "3–5 岁",
-    badge: "小红书爆款",
-    accentColor: "#D95D4B",
-    emoji: "🍎",
-    recommendedTemplate: "storybook",
-    description: "最高频的 8 种宝宝日常水果，画面鲜亮饱满，最适合第一套英语闪卡。",
     items: [
       {
         word: "apple",
@@ -108,14 +94,6 @@ export const STARTER_PACKS: readonly StarterPackDefinition[] = [
   },
   {
     id: "woodland-animals",
-    title: "森林小动物 8 词",
-    topic: "Woodland Animals 森林动物",
-    ageRange: "3–6 岁",
-    badge: "绘本高颜值",
-    accentColor: "#4E6F4A",
-    emoji: "🦊",
-    recommendedTemplate: "botanical",
-    description: "欧美绘本最受欢迎的森林小动物家族，温暖治愈、出图极佳。",
     items: [
       {
         word: "rabbit",
@@ -193,14 +171,6 @@ export const STARTER_PACKS: readonly StarterPackDefinition[] = [
   },
   {
     id: "vehicles",
-    title: "交通工具大集合 6 词",
-    topic: "Vehicles 交通工具",
-    ageRange: "3–6 岁",
-    badge: "男宝最爱",
-    accentColor: "#3D6A8A",
-    emoji: "🚂",
-    recommendedTemplate: "vintage-ticket",
-    description: "涵盖海陆空与太空火箭，天然契合自然拼读 CVC 与字母组合训练。",
     items: [
       {
         word: "car",
@@ -260,14 +230,6 @@ export const STARTER_PACKS: readonly StarterPackDefinition[] = [
   },
   {
     id: "ocean-friends",
-    title: "海底总动员 6 词",
-    topic: "Ocean Friends 海洋动物",
-    ageRange: "3–6 岁",
-    badge: "夏日热门",
-    accentColor: "#4A7C9B",
-    emoji: "🐳",
-    recommendedTemplate: "ocean-explorer",
-    description: "温柔水彩蓝调海洋萌友，搭配探险徽章风词卡颜值超高。",
     items: [
       {
         word: "whale",
@@ -327,14 +289,6 @@ export const STARTER_PACKS: readonly StarterPackDefinition[] = [
   },
   {
     id: "yummy-food",
-    title: "美味小点心 6 词",
-    topic: "Yummy Food 美味食物",
-    ageRange: "3–5 岁",
-    badge: "日常高频",
-    accentColor: "#C87D55",
-    emoji: "🧁",
-    recommendedTemplate: "kawaii-pastel",
-    description: "日常餐桌与下午茶词汇，包含 Magic E（cake）与双元音（cookie/cheese）拼读规律。",
     items: [
       {
         word: "cake",
@@ -394,14 +348,6 @@ export const STARTER_PACKS: readonly StarterPackDefinition[] = [
   },
   {
     id: "nature-weather",
-    title: "自然与天气 6 词",
-    topic: "Nature & Weather 自然天气",
-    ageRange: "3–6 岁",
-    badge: "自然拼读优选",
-    accentColor: "#D49B3B",
-    emoji: "🌈",
-    recommendedTemplate: "rainbow-phonics",
-    description: "涵盖短元音、长元音组合（oo/ai/ee/ou），自然拼读教学示范必备。",
     items: [
       {
         word: "sun",
@@ -459,7 +405,22 @@ export const STARTER_PACKS: readonly StarterPackDefinition[] = [
       },
     ],
   },
-] as const;
+  ...EXTENDED_PACK_CONTENT,
+];
+
+export const STARTER_PACKS: readonly StarterPackDefinition[] = PACK_CONTENT.map((pack) => {
+  const summary = STARTER_PACK_CATALOG.find((item) => item.id === pack.id);
+  if (!summary) throw new Error(`Missing starter pack metadata: ${pack.id}`);
+  return { ...summary, items: pack.items };
+});
+
+const STARTER_CARD_BY_WORD = new Map(
+  STARTER_PACKS.flatMap((pack) => pack.items).map((card) => [card.word.toLowerCase(), card])
+);
+
+export function getStarterCardByWord(word: string): StarterCardSeed | undefined {
+  return STARTER_CARD_BY_WORD.get(word.trim().toLowerCase());
+}
 
 export function getStarterPackById(
   id: string

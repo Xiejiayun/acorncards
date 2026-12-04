@@ -128,7 +128,7 @@ describe("Offline IPA Dictionary & Dual Verification", () => {
 
   it("resolves Tier-1 preschool starter packs without loading the 5.5MB full dict and achieves sub-millisecond cached batch lookups", () => {
     clearIpaCache();
-    const allStarterWords = STARTER_PACKS.flatMap((p) =>
+    const allStarterWords = STARTER_PACKS.filter((p) => p.profileId === "preschool").flatMap((p) =>
       p.items.map((i) => i.word)
     );
 

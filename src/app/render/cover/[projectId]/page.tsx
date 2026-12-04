@@ -7,6 +7,7 @@ import {
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
 import { getProjectDesignConfig } from "@/lib/ai/settings";
 import { parseDesignFromSearchParams } from "@/lib/theme/cardTemplates";
+import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,7 @@ export default async function RenderCoverPage({
           accent={accent}
           watermarkText={project.watermarkText}
           totalCards={mappedCards.length}
+          ageTag={getLearningProfile(project.learningProfile).name}
           cards={mappedCards}
           design={effectiveDesign}
           variant="xhs"

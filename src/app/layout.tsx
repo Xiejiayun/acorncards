@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AcornCards 橡果词卡 — 英语启蒙词卡工作台",
+  title: "AcornCards 橡果词卡 — 每个阶段的英语学习工作台",
   description:
-    "面向 3–6 岁学龄前与幼小衔接英语启蒙的 Local-First AI 内容生产工作台，一键产出小红书词卡 PNG 与 A4 可打印 PDF。",
+    "从亲子启蒙、校园学习到阅读备考、职场旅行与自在乐学。创建自己的英语词卡，按喜欢的样式学习、点读与打印。",
 };
 
 export default function RootLayout({

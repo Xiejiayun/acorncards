@@ -6,8 +6,10 @@ import {
   createLLMProvider,
   generateOfflineVocab,
   parseCustomWordInput,
+  OfflineVocabError,
 } from "@/lib/ai/llm";
 import { verifyVocabEntry } from "@/lib/dict/ipaLookup";
+import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 
 const GenerateVocabSchema = z.object({
   topic: z.string().trim().optional(),
@@ -67,6 +69,7 @@ export async function POST(
       count: customWords ? customWords.length : parsed.data.count,
       accent: accent as "US" | "UK",
       customWords,
+      learningProfile: getLearningProfile(project.learningProfile).id,
     };
 
     let generationResult;
@@ -77,7 +80,7 @@ export async function POST(
     } else {
       generationResult = generateOfflineVocab(llmRequest);
       fallbackNotice =
-        "当前未配置 LLM API Key，已使用本地权威 IPA 词典与离线自然拼读拆词引擎生成；你可在「模型与画风设置」填入 API Key 开启完整 AI 词表生成。";
+        generationResult.notice ?? "已使用内置词库与离线拼读拆词生成。配置语言模型后可生成更多主题与语境。";
     }
 
     // Authoritative IPA dual verification + 100% phonics consistency check
@@ -85,17 +88,17 @@ export async function POST(
       verifyVocabEntry(item)
     );
 
-    if (parsed.data.replaceExisting) {
-      await prisma.cardItem.deleteMany({ where: { projectId: id } });
-    }
-
     const baseOrder = parsed.data.replaceExisting
       ? 0
       : project.cards.reduce((max, c) => Math.max(max, c.orderIndex + 1), 0);
 
-    const createdCards = await prisma.$transaction(
-      verifiedItems.map((item, idx) =>
-        prisma.cardItem.create({
+    // Replacement must be all-or-nothing: a failed insert must not erase the old deck.
+    const createdCards = await prisma.$transaction(async (transaction) => {
+      if (parsed.data.replaceExisting) {
+        await transaction.cardItem.deleteMany({ where: { projectId: id } });
+      }
+      return Promise.all(verifiedItems.map((item, idx) =>
+        transaction.cardItem.create({
           data: {
             projectId: id,
             orderIndex: baseOrder + idx,
@@ -114,8 +117,8 @@ export async function POST(
           },
           include: { images: true, audios: true },
         })
-      )
-    );
+      ));
+    });
 
     const mismatches = verifiedItems
       .filter((v) => v.hasMismatchUS || v.hasMismatchUK)
@@ -147,7 +150,7 @@ export async function POST(
         error:
           error instanceof Error ? error.message : "生成词表失败，请检查配置",
       },
-      { status: 500 }
+      { status: error instanceof OfflineVocabError ? 400 : 500 }
     );
   }
 }

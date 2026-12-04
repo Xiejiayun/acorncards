@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Gamepad2,
@@ -17,6 +18,7 @@ import {
   type WordCardData,
 } from "@/components/cards/WordCardCanvas";
 import type { CardDesignConfig } from "@/lib/theme/cardTemplates";
+import { ReviewSession } from "@/components/studio/ReviewSession";
 import {
   playQuizChime,
   speakEnglish,
@@ -31,6 +33,7 @@ export interface KidsPlayArenaProps {
   watermarkText: string;
   design: CardDesignConfig;
   cards: WordCardData[];
+  learningProfile?: string;
 }
 
 function buildQuizOptions(
@@ -61,8 +64,11 @@ export function KidsPlayArena({
   watermarkText,
   design,
   cards,
+  learningProfile = "preschool",
 }: KidsPlayArenaProps) {
-  const [mode, setMode] = useState<"flashcard" | "quiz">("flashcard");
+  const [mode, setMode] = useState<"review" | "flashcard" | "quiz">(
+    learningProfile === "preschool" || learningProfile === "school" ? "flashcard" : "review"
+  );
   const [currentIdx, setCurrentIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [activeSyllable, setActiveSyllable] = useState<number | null>(null);
@@ -75,20 +81,52 @@ export function KidsPlayArena({
   const [feedback, setFeedback] = useState<"idle" | "correct" | "wrong">("idle");
   const [selectedWrongId, setSelectedWrongId] = useState<string | null>(null);
   const [quizFinished, setQuizFinished] = useState(false);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const bounceTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const clearTimers = useCallback(() => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    if (bounceTimer.current) clearInterval(bounceTimer.current);
+    bounceTimer.current = null;
+    stopSpeech();
+  }, []);
+
+  function schedule(callback: () => void, delay: number) {
+    const timer = setTimeout(() => {
+      timers.current = timers.current.filter((item) => item !== timer);
+      callback();
+    }, delay);
+    timers.current.push(timer);
+  }
+
+  function switchMode(next: "review" | "flashcard") {
+    clearTimers();
+    setActiveSyllable(null);
+    setMode(next);
+  }
+
+  const goToCard = useCallback((index: number) => {
+    clearTimers();
+    setActiveSyllable(null);
+    setCurrentIdx(Math.min(cards.length - 1, Math.max(0, index)));
+    setFlipped(false);
+  }, [cards.length, clearTimers]);
 
   const currentCard = cards[currentIdx];
 
   const speakCardWithBounce = useCallback(
     (card: WordCardData, speed: "slow" | "normal") => {
-      stopSpeech();
+      clearTimers();
       const sylCount = Math.max(1, card.syllables.length);
       if (speed === "slow" && sylCount > 1) {
         let step = 0;
         setActiveSyllable(0);
-        const interval = setInterval(() => {
+        bounceTimer.current = setInterval(() => {
           step += 1;
           if (step >= sylCount) {
-            clearInterval(interval);
+            if (bounceTimer.current) clearInterval(bounceTimer.current);
+            bounceTimer.current = null;
             setActiveSyllable(null);
           } else {
             setActiveSyllable(step);
@@ -96,40 +134,37 @@ export function KidsPlayArena({
         }, 420);
       } else {
         setActiveSyllable(0);
-        setTimeout(() => setActiveSyllable(null), 550);
+        timers.current.push(setTimeout(() => setActiveSyllable(null), 550));
       }
 
       speakEnglish(card.word, { accent, mode: speed });
     },
-    [accent]
+    [accent, clearTimers]
   );
 
   // Keyboard shortcuts in flashcard mode
   useEffect(() => {
     if (mode !== "flashcard" || !currentCard) return;
     function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || target?.closest("input, textarea, select, button, a, [contenteditable=true], [role=button]")) return;
       if (e.key === "ArrowRight") {
-        setCurrentIdx((i) => Math.min(cards.length - 1, i + 1));
-        setFlipped(false);
+        e.preventDefault();
+        goToCard(currentIdx + 1);
       } else if (e.key === "ArrowLeft") {
-        setCurrentIdx((i) => Math.max(0, i - 1));
-        setFlipped(false);
+        e.preventDefault();
+        goToCard(currentIdx - 1);
       } else if (e.key === " ") {
         e.preventDefault();
-        setFlipped((f) => {
-          const next = !f;
-          if (next && autoSpeak) {
-            speakCardWithBounce(currentCard, "normal");
-          }
-          return next;
-        });
+        setFlipped(!flipped);
+        if (!flipped && autoSpeak) speakCardWithBounce(currentCard, "normal");
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mode, currentCard, cards.length, autoSpeak, speakCardWithBounce]);
+  }, [mode, currentCard, currentIdx, flipped, autoSpeak, speakCardWithBounce, goToCard]);
 
-  useEffect(() => () => stopSpeech(), []);
+  useEffect(() => clearTimers, [clearTimers]);
 
   const quizTarget = cards[quizRound % Math.max(1, cards.length)];
   const quizOptions = useMemo(
@@ -141,6 +176,8 @@ export function KidsPlayArena({
   );
 
   function startQuiz() {
+    clearTimers();
+    setActiveSyllable(null);
     setMode("quiz");
     setQuizRound(0);
     setAcorns(0);
@@ -149,7 +186,7 @@ export function KidsPlayArena({
     setSelectedWrongId(null);
     setQuizFinished(false);
     if (cards[0]) {
-      setTimeout(() => speakEnglish(cards[0].word, { accent, mode: "normal" }), 250);
+      schedule(() => speakEnglish(cards[0].word, { accent, mode: "normal" }), 250);
     }
   }
 
@@ -163,7 +200,7 @@ export function KidsPlayArena({
       setStreak((s) => s + 1);
       setSelectedWrongId(null);
 
-      setTimeout(() => {
+      schedule(() => {
         if (quizRound + 1 >= cards.length) {
           setQuizFinished(true);
         } else {
@@ -210,18 +247,23 @@ export function KidsPlayArena({
           </Link>
           <div>
             <h1 className="text-base font-extrabold text-acorn-brown">
-              {title} · 亲子点读互动教室
+              {title} · 学习空间
             </h1>
             <p className="text-xs text-misty-gray">
-              点击卡片翻转跟读，或切到「听音找图大闯关」赢取金橡果 🌰
+              专注复习、翻卡跟读或听音练习，按自己的节奏积累。
             </p>
           </div>
         </div>
 
-        <div className="inline-flex rounded-2xl border border-cream-border bg-cream-paper p-1">
+        <div className="inline-flex flex-wrap gap-1 rounded-2xl border border-cream-border bg-cream-paper p-1" role="group" aria-label="学习模式">
+          <button type="button" aria-pressed={mode === "review"} onClick={() => switchMode("review")}
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold ${mode === "review" ? "bg-acorn-brown text-white" : "text-ink-brown hover:bg-cream-border/40"}`}>
+            <BookOpen className="h-4 w-4" />专注复习
+          </button>
           <button
             type="button"
-            onClick={() => setMode("flashcard")}
+            aria-pressed={mode === "flashcard"}
+            onClick={() => switchMode("flashcard")}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
               mode === "flashcard"
                 ? "bg-acorn-brown text-cream-paper shadow-xs"
@@ -233,6 +275,7 @@ export function KidsPlayArena({
           </button>
           <button
             type="button"
+            aria-pressed={mode === "quiz"}
             onClick={startQuiz}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
               mode === "quiz"
@@ -246,7 +289,7 @@ export function KidsPlayArena({
         </div>
       </div>
 
-      {mode === "flashcard" && currentCard ? (
+      {mode === "review" ? <ReviewSession cards={cards} accent={accent} /> : mode === "flashcard" && currentCard ? (
         /* INTERACTIVE FLIP FLASHCARD ARENA */
         <div className="mx-auto max-w-xl space-y-5">
           {/* Progress Acorn Trail */}
@@ -275,9 +318,12 @@ export function KidsPlayArena({
               }
             }}
             role="button"
+            aria-label={flipped ? "翻回词卡正面" : "翻开词卡查看答案"}
+            aria-pressed={flipped}
             tabIndex={0}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
                 const nextFlipped = !flipped;
                 setFlipped(nextFlipped);
                 if (nextFlipped && autoSpeak) {
@@ -329,7 +375,7 @@ export function KidsPlayArena({
                 }
                 className="inline-flex items-center gap-2 rounded-2xl border border-forest-green/40 bg-forest-green-soft px-4 py-3 text-xs font-bold text-forest-green hover:opacity-90"
               >
-                💬 朗读亲子例句
+                💬 朗读例句
               </button>
             )}
           </div>
@@ -339,8 +385,7 @@ export function KidsPlayArena({
               type="button"
               disabled={currentIdx <= 0}
               onClick={() => {
-                setCurrentIdx((i) => Math.max(0, i - 1));
-                setFlipped(false);
+                goToCard(currentIdx - 1);
               }}
               className="inline-flex items-center gap-1.5 rounded-2xl border border-cream-border bg-cream-card px-5 py-2.5 text-sm font-bold text-acorn-brown hover:bg-cream-paper disabled:opacity-40"
             >
@@ -348,31 +393,15 @@ export function KidsPlayArena({
               上一张
             </button>
 
-            <div className="flex items-center gap-1.5">
-              {cards.map((c, idx) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  aria-label={`切换到 ${c.word}`}
-                  onClick={() => {
-                    setCurrentIdx(idx);
-                    setFlipped(false);
-                  }}
-                  className={`h-2.5 rounded-full transition-all ${
-                    idx === currentIdx
-                      ? "w-7 bg-coral-red"
-                      : "w-2.5 bg-cream-border hover:bg-acorn-brown/40"
-                  }`}
-                />
-              ))}
-            </div>
+            <select aria-label="切换词卡" value={currentIdx} onChange={(event) => goToCard(Number(event.target.value))} className="min-h-11 max-w-[120px] rounded-xl border border-cream-border bg-white px-2 text-sm text-acorn-brown">
+              {cards.map((item, index) => <option key={item.id} value={index}>{index + 1}. {item.word}</option>)}
+            </select>
 
             <button
               type="button"
               disabled={currentIdx >= cards.length - 1}
               onClick={() => {
-                setCurrentIdx((i) => Math.min(cards.length - 1, i + 1));
-                setFlipped(false);
+                goToCard(currentIdx + 1);
               }}
               className="inline-flex items-center gap-1.5 rounded-2xl bg-acorn-brown px-5 py-2.5 text-sm font-bold text-cream-paper hover:bg-acorn-brown-light disabled:opacity-40"
             >
@@ -411,7 +440,7 @@ export function KidsPlayArena({
             </button>
             <button
               type="button"
-              onClick={() => setMode("flashcard")}
+              onClick={() => switchMode("flashcard")}
               className="rounded-2xl border border-cream-border bg-white px-5 py-3 text-sm font-bold text-acorn-brown"
             >
               回到翻卡复习

@@ -78,9 +78,9 @@ describe("Card Mapper & A4 Print Grid Layout", () => {
     ]);
   });
 
-  it("normalizes all 8 signature templates, 6 palettes, and URL round-trip design config", () => {
-    expect(CARD_TEMPLATES).toHaveLength(8);
-    expect(CARD_PALETTES).toHaveLength(6);
+  it("normalizes all 12 templates, 8 palettes, and URL round-trip design config", () => {
+    expect(CARD_TEMPLATES).toHaveLength(12);
+    expect(CARD_PALETTES).toHaveLength(8);
     expect(normalizeCardTemplate("montessori")).toBe("montessori");
     expect(normalizeCardTemplate("kawaii-pastel")).toBe("kawaii-pastel");
     expect(normalizeCardTemplate("vintage-ticket")).toBe("vintage-ticket");
@@ -99,6 +99,14 @@ describe("Card Mapper & A4 Print Grid Layout", () => {
     const paramsObj = Object.fromEntries(new URLSearchParams(qs).entries());
     const parsed = parseDesignFromSearchParams(paramsObj, DEFAULT_CARD_DESIGN);
     expect(parsed).toEqual(custom);
+
+    for (const template of CARD_TEMPLATES) {
+      for (const palette of CARD_PALETTES) {
+        const design = normalizeCardDesign({ template: template.id, palette: palette.id });
+        const params = Object.fromEntries(new URLSearchParams(designConfigToQueryString(design)));
+        expect(parseDesignFromSearchParams(params, DEFAULT_CARD_DESIGN)).toEqual(design);
+      }
+    }
   });
 
   it("produces deterministic content fingerprints for export cache hits and invalidation", () => {

@@ -3,6 +3,7 @@ import {
   generateOfflineVocab,
   OpenAICompatibleLLMProvider,
   parseCustomWordInput,
+  buildUserPrompt,
 } from "@/lib/ai/llm";
 import { validatePhonicsMatch } from "@/lib/phonics/schema";
 
@@ -44,7 +45,30 @@ describe("LLM Vocab Helpers & Offline Fallback", () => {
     expect(result.items.map((i) => i.word)).toEqual(["elephant", "ice cream"]);
     for (const item of result.items) {
       expect(validatePhonicsMatch(item.word, item.syllables).valid).toBe(true);
+      expect(item.meaningZh).toBe("");
+      expect(item.exampleEn).toBe("");
     }
+    expect(result.notice).toContain("草稿");
+  });
+
+  it("uses adult workplace content and reports finite offline coverage", () => {
+    const result = generateOfflineVocab({ topic: "Workplace 工作沟通", learningProfile: "work", count: 20, accent: "UK" });
+    expect(result.items[0].word).toBe("agenda");
+    expect(result.items).toHaveLength(8);
+    expect(result.notice).toContain("内置 8 个词");
+    expect(result.items.some((item) => item.word === "apple")).toBe(false);
+  });
+
+  it("does not silently replace unavailable topics with unrelated vocabulary", () => {
+    expect(() => generateOfflineVocab({ topic: "Quantum mechanics", learningProfile: "exam", count: 8, accent: "US" })).toThrow("离线词库暂不包含");
+  });
+
+  it("keeps adult custom-word prompts free of preschool instructions", () => {
+    const prompt = buildUserPrompt({ topic: "Meetings", learningProfile: "work", count: 2, accent: "UK", customWords: ["agenda", "deadline"] });
+    expect(prompt).toContain("Adult professionals");
+    expect(prompt).toContain("agenda, deadline");
+    expect(prompt).not.toContain("preschool");
+    expect(buildUserPrompt({ topic: "Fruits", count: 2, accent: "US" })).toContain("ages 3–6");
   });
 
   it("falls back to /responses when /chat/completions returns unsupported_api_for_model", async () => {
