@@ -5,8 +5,13 @@ import {
   mirrorGridForDuplexBack,
 } from "@/lib/export/cardMapper";
 import {
+  CARD_PALETTES,
   CARD_TEMPLATES,
+  DEFAULT_CARD_DESIGN,
+  designConfigToQueryString,
+  normalizeCardDesign,
   normalizeCardTemplate,
+  parseDesignFromSearchParams,
 } from "@/lib/theme/cardTemplates";
 import { computeExportFingerprint } from "@/lib/export/playwrightExporter";
 
@@ -73,16 +78,27 @@ describe("Card Mapper & A4 Print Grid Layout", () => {
     ]);
   });
 
-  it("normalizes signature card templates safely with storybook fallback", () => {
-    expect(CARD_TEMPLATES.map((t) => t.id)).toEqual([
-      "storybook",
-      "botanical",
-      "meadow",
-    ]);
-    expect(normalizeCardTemplate("botanical")).toBe("botanical");
-    expect(normalizeCardTemplate("meadow")).toBe("meadow");
+  it("normalizes all 8 signature templates, 6 palettes, and URL round-trip design config", () => {
+    expect(CARD_TEMPLATES).toHaveLength(8);
+    expect(CARD_PALETTES).toHaveLength(6);
+    expect(normalizeCardTemplate("montessori")).toBe("montessori");
+    expect(normalizeCardTemplate("kawaii-pastel")).toBe("kawaii-pastel");
+    expect(normalizeCardTemplate("vintage-ticket")).toBe("vintage-ticket");
+    expect(normalizeCardTemplate("rainbow-phonics")).toBe("rainbow-phonics");
+    expect(normalizeCardTemplate("ocean-explorer")).toBe("ocean-explorer");
     expect(normalizeCardTemplate("unknown")).toBe("storybook");
-    expect(normalizeCardTemplate(undefined)).toBe("storybook");
+
+    const custom = normalizeCardDesign({
+      template: "rainbow-phonics",
+      palette: "sky-cloud",
+      showSoundCues: false,
+      showWatermark: false,
+      fontScale: "large",
+    });
+    const qs = designConfigToQueryString(custom);
+    const paramsObj = Object.fromEntries(new URLSearchParams(qs).entries());
+    const parsed = parseDesignFromSearchParams(paramsObj, DEFAULT_CARD_DESIGN);
+    expect(parsed).toEqual(custom);
   });
 
   it("produces deterministic content fingerprints for export cache hits and invalidation", () => {

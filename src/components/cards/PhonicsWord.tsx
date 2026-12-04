@@ -1,5 +1,6 @@
 import React from "react";
 import type { PhonicsSyllable } from "@/lib/phonics/schema";
+import type { CardFontScale } from "@/lib/theme/cardTemplates";
 
 export interface PhonicsWordProps {
   word: string;
@@ -8,12 +9,23 @@ export interface PhonicsWordProps {
   activeSyllableIndex?: number | null;
   showSoundCues?: boolean;
   pillStyle?: boolean;
+  tileStyle?: boolean;
+  vowelColor?: string;
+  consonantColor?: string;
+  silentColor?: string;
+  fontScale?: CardFontScale;
 }
 
-const SIZE_CLASSES: Record<NonNullable<PhonicsWordProps["size"]>, string> = {
-  xhs: "text-[58px] leading-[1.06] tracking-[0.03em]",
-  pdf: "text-[27px] leading-[1.08] tracking-[0.025em]",
-  preview: "text-[34px] leading-[1.08] tracking-[0.03em]",
+const BASE_PX: Record<NonNullable<PhonicsWordProps["size"]>, number> = {
+  xhs: 58,
+  pdf: 27,
+  preview: 34,
+};
+
+const SCALE_FACTOR: Record<CardFontScale, number> = {
+  compact: 0.88,
+  standard: 1,
+  large: 1.12,
 };
 
 export function PhonicsWord({
@@ -23,6 +35,11 @@ export function PhonicsWord({
   activeSyllableIndex = null,
   showSoundCues = true,
   pillStyle = false,
+  tileStyle = false,
+  vowelColor = "#D95D4B",
+  consonantColor = "#3A2F28",
+  silentColor = "#A89E94",
+  fontScale = "standard",
 }: PhonicsWordProps) {
   const effectiveSyllables =
     syllables.length > 0
@@ -34,19 +51,15 @@ export function PhonicsWord({
   const isLong = word.length >= 10;
   const hasMultipleSyllables = effectiveSyllables.length > 1;
 
-  const longAdjust =
-    isLong && isXhs
-      ? "text-[44px]"
-      : isLong && isPdf
-        ? "text-[21px]"
-        : isLong && !isXhs && !isPdf
-          ? "text-[26px]"
-          : "";
+  const computedFontSize = Math.round(
+    BASE_PX[size] * SCALE_FACTOR[fontScale] * (isLong ? 0.78 : 1)
+  );
 
   return (
     <div className="inline-flex flex-col items-center" aria-label={word}>
       <div
-        className={`font-phonics inline-flex flex-wrap items-end justify-center font-bold ${SIZE_CLASSES[size]} ${longAdjust}`}
+        style={{ fontSize: `${computedFontSize}px`, lineHeight: 1.08 }}
+        className="font-phonics inline-flex flex-wrap items-end justify-center font-bold tracking-[0.03em]"
       >
         {effectiveSyllables.map((syl, sIdx) => {
           const isActive =
@@ -55,7 +68,8 @@ export function PhonicsWord({
             <React.Fragment key={`${syl.text}-${sIdx}`}>
               {sIdx > 0 && (
                 <span
-                  className={`select-none self-center font-bold text-[#C5A482] ${
+                  style={{ color: silentColor }}
+                  className={`select-none self-center font-bold opacity-80 ${
                     isXhs
                       ? "mx-2.5 text-[34px]"
                       : isPdf
@@ -70,13 +84,19 @@ export function PhonicsWord({
                 className={`inline-flex flex-col items-center transition-transform ${
                   isActive ? "-translate-y-1 scale-105" : ""
                 } ${
-                  pillStyle
+                  tileStyle
                     ? isXhs
-                      ? "rounded-2xl bg-[#FFFDF8] px-3.5 py-1 shadow-[0_3px_0_rgba(107,78,61,0.14)] ring-1 ring-[#E8D8BE]"
+                      ? "rounded-2xl border-2 border-[#E6D4B8] bg-white px-4 py-1.5 shadow-[0_4px_0_rgba(107,78,61,0.14)]"
                       : isPdf
-                        ? "rounded-lg bg-[#FFFDF8] px-1.5 py-0.5 ring-1 ring-[#E8D8BE]"
-                        : "rounded-xl bg-[#FFFDF8] px-2 py-0.5 shadow-[0_2px_0_rgba(107,78,61,0.12)] ring-1 ring-[#E8D8BE]"
-                    : ""
+                        ? "rounded-lg border border-[#E6D4B8] bg-white px-2 py-0.5"
+                        : "rounded-xl border-2 border-[#E6D4B8] bg-white px-2.5 py-1 shadow-[0_3px_0_rgba(107,78,61,0.12)]"
+                    : pillStyle
+                      ? isXhs
+                        ? "rounded-2xl bg-[#FFFDF8] px-3.5 py-1 shadow-[0_3px_0_rgba(107,78,61,0.14)] ring-1 ring-[#E8D8BE]"
+                        : isPdf
+                          ? "rounded-lg bg-[#FFFDF8] px-1.5 py-0.5 ring-1 ring-[#E8D8BE]"
+                          : "rounded-xl bg-[#FFFDF8] px-2 py-0.5 shadow-[0_2px_0_rgba(107,78,61,0.12)] ring-1 ring-[#E8D8BE]"
+                      : ""
                 }`}
               >
                 {/* Letters + Montessori sound dots / digraph bars */}
@@ -84,10 +104,10 @@ export function PhonicsWord({
                   {syl.chunks.map((chunk, cIdx) => {
                     const color =
                       chunk.type === "vowel"
-                        ? "#D95D4B"
+                        ? vowelColor
                         : chunk.type === "silent"
-                          ? "#A89E94"
-                          : "#3A2F28";
+                          ? silentColor
+                          : consonantColor;
                     const isDigraph = chunk.letters.length > 1;
 
                     return (
@@ -119,7 +139,8 @@ export function PhonicsWord({
                           >
                             {chunk.type === "silent" ? (
                               <span
-                                className={`rounded-full border border-dashed border-[#A89E94] ${
+                                style={{ borderColor: silentColor }}
+                                className={`rounded-full border border-dashed ${
                                   isXhs
                                     ? "h-2 w-2"
                                     : isPdf
@@ -129,7 +150,7 @@ export function PhonicsWord({
                               />
                             ) : isDigraph ? (
                               <span
-                                style={{ backgroundColor: color, opacity: 0.72 }}
+                                style={{ backgroundColor: color, opacity: 0.75 }}
                                 className={`rounded-full ${
                                   isXhs
                                     ? "h-[4px] w-[72%] min-w-[20px]"
@@ -140,7 +161,7 @@ export function PhonicsWord({
                               />
                             ) : (
                               <span
-                                style={{ backgroundColor: color, opacity: 0.8 }}
+                                style={{ backgroundColor: color, opacity: 0.82 }}
                                 className={`rounded-full ${
                                   isXhs
                                     ? "h-[6px] w-[6px]"
@@ -158,12 +179,13 @@ export function PhonicsWord({
                 </span>
 
                 {/* Curved syllable scoop arc for multi-syllable words */}
-                {showSoundCues && hasMultipleSyllables && !pillStyle && (
+                {showSoundCues && hasMultipleSyllables && !pillStyle && !tileStyle && (
                   <svg
                     viewBox="0 0 100 14"
                     preserveAspectRatio="none"
                     aria-hidden="true"
-                    className={`w-[92%] text-[#C5A482] ${
+                    style={{ color: silentColor }}
+                    className={`w-[92%] ${
                       isXhs
                         ? "mt-1 h-[9px]"
                         : isPdf

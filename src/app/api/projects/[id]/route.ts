@@ -1,12 +1,49 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
+import {
+  getProjectDesignConfig,
+  saveProjectDesignConfig,
+} from "@/lib/ai/settings";
+
+const CardDesignSchema = z.object({
+  template: z
+    .enum([
+      "storybook",
+      "botanical",
+      "meadow",
+      "montessori",
+      "kawaii-pastel",
+      "vintage-ticket",
+      "rainbow-phonics",
+      "ocean-explorer",
+    ])
+    .optional(),
+  palette: z
+    .enum([
+      "acorn-warm",
+      "matcha-forest",
+      "strawberry-milk",
+      "honey-butter",
+      "sky-cloud",
+      "lavender-dream",
+    ])
+    .optional(),
+  showSoundCues: z.boolean().optional(),
+  showLetterStamp: z.boolean().optional(),
+  showIpa: z.boolean().optional(),
+  showMeaning: z.boolean().optional(),
+  showExample: z.boolean().optional(),
+  showWatermark: z.boolean().optional(),
+  fontScale: z.enum(["compact", "standard", "large"]).optional(),
+});
 
 const UpdateProjectSchema = z.object({
   title: z.string().trim().min(1).optional(),
   topic: z.string().trim().min(1).optional(),
   accent: z.enum(["US", "UK"]).optional(),
-  cardTemplate: z.enum(["storybook", "botanical", "meadow"]).optional(),
+  cardTemplate: CardDesignSchema.shape.template,
+  cardDesign: CardDesignSchema.optional(),
   watermarkText: z.string().trim().optional(),
   stylePresetId: z.string().trim().optional(),
 });
@@ -38,7 +75,12 @@ export async function GET(
     return NextResponse.json({ error: "项目不存在" }, { status: 404 });
   }
 
-  return NextResponse.json({ project });
+  const cardDesign = await getProjectDesignConfig(
+    project.id,
+    project.cardTemplate
+  );
+
+  return NextResponse.json({ project: { ...project, cardDesign } });
 }
 
 export async function PATCH(
@@ -56,13 +98,43 @@ export async function PATCH(
       );
     }
 
-    const project = await prisma.project.update({
-      where: { id },
-      data: parsed.data,
-      include: { stylePreset: true },
-    });
+    const { cardDesign, ...projectFields } = parsed.data;
 
-    return NextResponse.json({ project });
+    if (cardDesign?.template && !projectFields.cardTemplate) {
+      projectFields.cardTemplate = cardDesign.template;
+    }
+
+    const project =
+      Object.keys(projectFields).length > 0
+        ? await prisma.project.update({
+            where: { id },
+            data: projectFields,
+            include: { stylePreset: true },
+          })
+        : await prisma.project.findUnique({
+            where: { id },
+            include: { stylePreset: true },
+          });
+
+    if (!project) {
+      return NextResponse.json({ error: "项目不存在" }, { status: 404 });
+    }
+
+    const savedDesign =
+      cardDesign || projectFields.cardTemplate
+        ? await saveProjectDesignConfig(
+            id,
+            {
+              ...cardDesign,
+              template: cardDesign?.template ?? projectFields.cardTemplate,
+            },
+            project.cardTemplate
+          )
+        : await getProjectDesignConfig(id, project.cardTemplate);
+
+    return NextResponse.json({
+      project: { ...project, cardDesign: savedDesign },
+    });
   } catch (error) {
     console.error("PATCH /api/projects/[id] error:", error);
     return NextResponse.json({ error: "更新项目失败" }, { status: 500 });

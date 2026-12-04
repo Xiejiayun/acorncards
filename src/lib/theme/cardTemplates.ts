@@ -1,10 +1,53 @@
-export type CardTemplateId = "storybook" | "botanical" | "meadow";
+export type CardTemplateId =
+  | "storybook"
+  | "botanical"
+  | "meadow"
+  | "montessori"
+  | "kawaii-pastel"
+  | "vintage-ticket"
+  | "rainbow-phonics"
+  | "ocean-explorer";
+
+export type CardPaletteId =
+  | "acorn-warm"
+  | "matcha-forest"
+  | "strawberry-milk"
+  | "honey-butter"
+  | "sky-cloud"
+  | "lavender-dream";
+
+export type CardFontScale = "compact" | "standard" | "large";
+
+export interface CardDesignConfig {
+  template: CardTemplateId;
+  palette: CardPaletteId;
+  showSoundCues: boolean;
+  showLetterStamp: boolean;
+  showIpa: boolean;
+  showMeaning: boolean;
+  showExample: boolean;
+  showWatermark: boolean;
+  fontScale: CardFontScale;
+}
+
+export const DEFAULT_CARD_DESIGN: CardDesignConfig = {
+  template: "storybook",
+  palette: "acorn-warm",
+  showSoundCues: true,
+  showLetterStamp: true,
+  showIpa: true,
+  showMeaning: true,
+  showExample: true,
+  showWatermark: true,
+  fontScale: "standard",
+};
 
 export interface CardTemplateOption {
   id: CardTemplateId;
   name: string;
+  englishName: string;
+  tag: string;
   subtitle: string;
-  badgeColor: string;
   previewSwatches: [string, string, string];
 }
 
@@ -12,29 +55,267 @@ export const CARD_TEMPLATES: readonly CardTemplateOption[] = [
   {
     id: "storybook",
     name: "绘本邮票风",
-    subtitle: "拱形水彩画框 · 复古邮票章 · 拼读音节弧 · 纸胶带便签",
-    badgeColor: "#6B4E3D",
+    englishName: "Storybook Arch",
+    tag: "经典爆款",
+    subtitle: "拱形水彩画框 · 复古邮票章 · 枝叶角花 · 纸胶带便签",
     previewSwatches: ["#F9F1E2", "#6B4E3D", "#D95D4B"],
   },
   {
     id: "botanical",
-    name: "森系自然标本风",
-    subtitle: "森林绿绘本顶栏 · 植物角花 · 双段纸色构图 · 高级出版感",
-    badgeColor: "#4E6F4A",
+    name: "森系标本风",
+    englishName: "Botanical Plate",
+    tag: "出版质感",
+    subtitle: "森林绿绘本顶栏 · 双段纸色构图 · 植物角花标本框",
     previewSwatches: ["#4E6F4A", "#FAF3E6", "#C88A55"],
   },
   {
     id: "meadow",
-    name: "手账贴纸活泼风",
-    subtitle: "方格手账纸纹 · 拍立得纸胶带 · 撞色字母章 · 小红书吸睛款",
-    badgeColor: "#D95D4B",
+    name: "手账贴纸风",
+    englishName: "Journal Polaroid",
+    tag: "小红书吸睛",
+    subtitle: "方格手账纸纹 · 拍立得双胶带 · 立体撞色字母贴纸",
     previewSwatches: ["#FFF8EB", "#F4C97A", "#D95D4B"],
+  },
+  {
+    id: "montessori",
+    name: "蒙氏三段卡",
+    englishName: "Montessori Clean",
+    tag: "早教专业",
+    subtitle: "蒙台梭利经典留白卡面 · 专注图像与拼读 · 极致清晰打印",
+    previewSwatches: ["#FFFFFF", "#3E352F", "#6A8E62"],
+  },
+  {
+    id: "kawaii-pastel",
+    name: "马卡龙软萌风",
+    englishName: "Kawaii Cloud",
+    tag: "3–5岁最爱",
+    subtitle: "奶油波浪贴纸边 · 梦幻双色云朵 · 圆润糖果字母徽章",
+    previewSwatches: ["#FFF4F2", "#F7B5C2", "#F7C97E"],
+  },
+  {
+    id: "vintage-ticket",
+    name: "复古童书车票",
+    englishName: "Story Ticket",
+    tag: "高级文艺",
+    subtitle: "锯齿切口博物馆票根 · 虚线撕票线 · 复古编目编号",
+    previewSwatches: ["#F8EEDB", "#9A6232", "#3D5A6C"],
+  },
+  {
+    id: "rainbow-phonics",
+    name: "彩虹拼读进阶",
+    englishName: "Phonics Pro",
+    tag: "教学神器",
+    subtitle: "音节拍手计数 · 元音/辅音/静音图例条 · 彩色拼读积木块",
+    previewSwatches: ["#FFF9EE", "#D95D4B", "#5B8EC9"],
+  },
+  {
+    id: "ocean-explorer",
+    name: "童话探险徽章",
+    englishName: "Explorer Crest",
+    tag: "主题百搭",
+    subtitle: "晴空星辰探险框 · 盾形徽章页眉 · 适合动物/交通/自然",
+    previewSwatches: ["#F0F7FB", "#356284", "#E09F48"],
   },
 ] as const;
 
+export interface CardPaletteOption {
+  id: CardPaletteId;
+  name: string;
+  paper: string;
+  paperAlt: string;
+  cardBg: string;
+  border: string;
+  primary: string;
+  secondary: string;
+  secondarySoft: string;
+  vowel: string;
+  vowelSoft: string;
+  ink: string;
+  muted: string;
+  tape: string;
+}
+
+export const CARD_PALETTES: readonly CardPaletteOption[] = [
+  {
+    id: "acorn-warm",
+    name: "橡果奶油",
+    paper: "#F9F1E2",
+    paperAlt: "#F2E6D0",
+    cardBg: "#FFFDF8",
+    border: "#DFCCA8",
+    primary: "#6B4E3D",
+    secondary: "#5B7D54",
+    secondarySoft: "#EAF2E6",
+    vowel: "#D95D4B",
+    vowelSoft: "rgba(217, 93, 75, 0.16)",
+    ink: "#3A2F28",
+    muted: "#9A8D81",
+    tape: "rgba(138, 168, 126, 0.55)",
+  },
+  {
+    id: "matcha-forest",
+    name: "抹茶森林",
+    paper: "#F1F5EC",
+    paperAlt: "#E5EDE0",
+    cardBg: "#FCFDF9",
+    border: "#C5D6BE",
+    primary: "#3D5E47",
+    secondary: "#6A9462",
+    secondarySoft: "#E3EFE0",
+    vowel: "#D4654A",
+    vowelSoft: "rgba(212, 101, 74, 0.16)",
+    ink: "#2B3A2F",
+    muted: "#7D8E80",
+    tape: "rgba(106, 148, 98, 0.5)",
+  },
+  {
+    id: "strawberry-milk",
+    name: "草莓牛奶",
+    paper: "#FFF4F2",
+    paperAlt: "#FDE7E3",
+    cardBg: "#FFFCFB",
+    border: "#F0C8C2",
+    primary: "#A84A5E",
+    secondary: "#6A8E62",
+    secondarySoft: "#EAF3E7",
+    vowel: "#DF566B",
+    vowelSoft: "rgba(223, 86, 107, 0.17)",
+    ink: "#442C31",
+    muted: "#A48B90",
+    tape: "rgba(235, 145, 160, 0.55)",
+  },
+  {
+    id: "honey-butter",
+    name: "蜂蜜黄油",
+    paper: "#FFF8E7",
+    paperAlt: "#F9EBC8",
+    cardBg: "#FFFDF7",
+    border: "#E8D09B",
+    primary: "#965E2A",
+    secondary: "#C98D2E",
+    secondarySoft: "#FDF2D3",
+    vowel: "#D95A42",
+    vowelSoft: "rgba(217, 90, 66, 0.16)",
+    ink: "#42301E",
+    muted: "#A18E76",
+    tape: "rgba(232, 180, 90, 0.58)",
+  },
+  {
+    id: "sky-cloud",
+    name: "晴空云朵",
+    paper: "#F1F7FC",
+    paperAlt: "#E2EEF8",
+    cardBg: "#FCFDFE",
+    border: "#BDD4E6",
+    primary: "#345E80",
+    secondary: "#528F85",
+    secondarySoft: "#E1F2EE",
+    vowel: "#DF6250",
+    vowelSoft: "rgba(223, 98, 80, 0.16)",
+    ink: "#263847",
+    muted: "#7E93A4",
+    tape: "rgba(116, 166, 206, 0.52)",
+  },
+  {
+    id: "lavender-dream",
+    name: "薰衣草梦境",
+    paper: "#F7F3FC",
+    paperAlt: "#ECE3F7",
+    cardBg: "#FDFBFF",
+    border: "#D3C4E8",
+    primary: "#5B487E",
+    secondary: "#659073",
+    secondarySoft: "#E5F2E9",
+    vowel: "#D65A76",
+    vowelSoft: "rgba(214, 90, 118, 0.17)",
+    ink: "#352C47",
+    muted: "#9185A4",
+    tape: "rgba(167, 142, 204, 0.52)",
+  },
+] as const;
+
+const VALID_TEMPLATE_IDS = new Set<string>(CARD_TEMPLATES.map((t) => t.id));
+const VALID_PALETTE_IDS = new Set<string>(CARD_PALETTES.map((p) => p.id));
+
 export function normalizeCardTemplate(raw?: string | null): CardTemplateId {
-  if (raw === "botanical" || raw === "meadow" || raw === "storybook") {
-    return raw;
+  if (raw && VALID_TEMPLATE_IDS.has(raw)) {
+    return raw as CardTemplateId;
   }
   return "storybook";
+}
+
+export function normalizeCardPalette(raw?: string | null): CardPaletteId {
+  if (raw && VALID_PALETTE_IDS.has(raw)) {
+    return raw as CardPaletteId;
+  }
+  return "acorn-warm";
+}
+
+export function getCardPalette(id?: string | null): CardPaletteOption {
+  const normalized = normalizeCardPalette(id);
+  return CARD_PALETTES.find((p) => p.id === normalized) ?? CARD_PALETTES[0];
+}
+
+export function normalizeCardDesign(
+  partial?: Partial<CardDesignConfig> | null
+): CardDesignConfig {
+  const fontScale: CardFontScale =
+    partial?.fontScale === "compact" || partial?.fontScale === "large"
+      ? partial.fontScale
+      : "standard";
+
+  return {
+    template: normalizeCardTemplate(partial?.template),
+    palette: normalizeCardPalette(partial?.palette),
+    showSoundCues: partial?.showSoundCues ?? DEFAULT_CARD_DESIGN.showSoundCues,
+    showLetterStamp:
+      partial?.showLetterStamp ?? DEFAULT_CARD_DESIGN.showLetterStamp,
+    showIpa: partial?.showIpa ?? DEFAULT_CARD_DESIGN.showIpa,
+    showMeaning: partial?.showMeaning ?? DEFAULT_CARD_DESIGN.showMeaning,
+    showExample: partial?.showExample ?? DEFAULT_CARD_DESIGN.showExample,
+    showWatermark: partial?.showWatermark ?? DEFAULT_CARD_DESIGN.showWatermark,
+    fontScale,
+  };
+}
+
+export function designConfigToQueryString(config: CardDesignConfig): string {
+  const qs = new URLSearchParams();
+  qs.set("template", config.template);
+  qs.set("palette", config.palette);
+  qs.set("soundCues", config.showSoundCues ? "1" : "0");
+  qs.set("letterStamp", config.showLetterStamp ? "1" : "0");
+  qs.set("ipa", config.showIpa ? "1" : "0");
+  qs.set("meaning", config.showMeaning ? "1" : "0");
+  qs.set("example", config.showExample ? "1" : "0");
+  qs.set("watermark", config.showWatermark ? "1" : "0");
+  qs.set("fontScale", config.fontScale);
+  return qs.toString();
+}
+
+export function parseDesignFromSearchParams(
+  searchParams: Record<string, string | undefined>,
+  base: CardDesignConfig
+): CardDesignConfig {
+  const parseBool = (val: string | undefined, fallback: boolean) => {
+    if (val === "1" || val === "true") return true;
+    if (val === "0" || val === "false") return false;
+    return fallback;
+  };
+
+  return normalizeCardDesign({
+    template: searchParams.template
+      ? normalizeCardTemplate(searchParams.template)
+      : base.template,
+    palette: searchParams.palette
+      ? normalizeCardPalette(searchParams.palette)
+      : base.palette,
+    showSoundCues: parseBool(searchParams.soundCues, base.showSoundCues),
+    showLetterStamp: parseBool(searchParams.letterStamp, base.showLetterStamp),
+    showIpa: parseBool(searchParams.ipa, base.showIpa),
+    showMeaning: parseBool(searchParams.meaning, base.showMeaning),
+    showExample: parseBool(searchParams.example, base.showExample),
+    showWatermark: parseBool(searchParams.watermark, base.showWatermark),
+    fontScale:
+      (searchParams.fontScale as CardFontScale | undefined) ?? base.fontScale,
+  });
 }

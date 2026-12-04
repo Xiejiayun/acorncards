@@ -5,11 +5,18 @@ import {
   exportProjectA4Pdf,
   exportProjectXhsPngs,
 } from "@/lib/export/playwrightExporter";
+import { getProjectDesignConfig } from "@/lib/ai/settings";
+import {
+  designConfigToQueryString,
+  normalizeCardDesign,
+} from "@/lib/theme/cardTemplates";
 
 const ExportRequestSchema = z.object({
   format: z.enum(["xhs_png", "a4_pdf"]),
   pdfMode: z.enum(["single", "duplex"]).default("single"),
-  template: z.enum(["storybook", "botanical", "meadow"]).optional(),
+  template: z.string().optional(),
+  design: z.record(z.unknown()).optional(),
+  force: z.boolean().optional(),
 });
 
 export async function GET(
@@ -41,19 +48,30 @@ export async function POST(
     }
 
     const origin = new URL(request.url).origin;
+    const savedDesign = await getProjectDesignConfig(id);
+    const effectiveDesign = normalizeCardDesign({
+      ...savedDesign,
+      ...(parsed.data.design as Record<string, unknown> | undefined),
+      template: (parsed.data.template as typeof savedDesign.template) ?? savedDesign.template,
+    });
+    const designQuery = designConfigToQueryString(effectiveDesign);
 
     const result =
       parsed.data.format === "xhs_png"
         ? await exportProjectXhsPngs({
             projectId: id,
             baseUrl: origin,
-            template: parsed.data.template,
+            template: effectiveDesign.template,
+            designQuery,
+            force: parsed.data.force,
           })
         : await exportProjectA4Pdf({
             projectId: id,
             baseUrl: origin,
             mode: parsed.data.pdfMode,
-            template: parsed.data.template,
+            template: effectiveDesign.template,
+            designQuery,
+            force: parsed.data.force,
           });
 
     return NextResponse.json({ result });

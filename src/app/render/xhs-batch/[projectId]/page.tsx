@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db/prisma";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
-import { normalizeCardTemplate } from "@/lib/theme/cardTemplates";
+import { getProjectDesignConfig } from "@/lib/ai/settings";
+import { parseDesignFromSearchParams } from "@/lib/theme/cardTemplates";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +16,10 @@ export default async function RenderXhsBatchPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ template?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { projectId } = await params;
-  const { template: queryTemplate } = await searchParams;
+  const query = await searchParams;
 
   const project = await prisma.project.findUnique({
     where: { id: projectId },
@@ -36,9 +37,11 @@ export default async function RenderXhsBatchPage({
     notFound();
   }
 
-  const activeTemplate = normalizeCardTemplate(
-    queryTemplate ?? project.cardTemplate
+  const savedDesign = await getProjectDesignConfig(
+    project.id,
+    project.cardTemplate
   );
+  const effectiveDesign = parseDesignFromSearchParams(query, savedDesign);
   const accent = project.accent === "UK" ? "UK" : "US";
   const totalCards = project.cards.length;
 
@@ -61,7 +64,7 @@ export default async function RenderXhsBatchPage({
             totalCards={totalCards}
             variant="xhs"
             face="full"
-            template={activeTemplate}
+            design={effectiveDesign}
           />
         </div>
       ))}
