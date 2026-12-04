@@ -44,7 +44,10 @@ export function CoverCardCanvas({
   const cfg = normalizeCardDesign(design);
   const palette = getCardPalette(cfg.palette);
   const isXhs = variant === "xhs";
-  const featured = cards.slice(0, 4);
+  const featured = [
+    ...cards.filter((c) => Boolean(c.imageUrl)),
+    ...cards.filter((c) => !c.imageUrl),
+  ].slice(0, 4);
 
   const containerStyle: React.CSSProperties = isXhs
     ? { width: "621px", height: "828px" }

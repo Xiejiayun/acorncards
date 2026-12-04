@@ -1,34 +1,29 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
+  BookOpen,
   Download,
   ExternalLink,
   Eye,
-  History,
+  Gamepad2,
   ImageIcon,
-  ListPlus,
   Loader2,
-  Plus,
-  RefreshCw,
-  Save,
-  Sparkles,
-  Trash2,
-  Wand2,
+  Palette,
+  Volume2,
 } from "lucide-react";
 import {
   parsePhonicsJson,
   type PhonicsChunkType,
-  type PhonicsSyllable,
 } from "@/lib/phonics/schema";
 import type { BatchImageJobState } from "@/lib/ai/imageService";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { CardDesignStudio } from "@/components/studio/CardDesignStudio";
 import { GrowthExportPanel } from "@/components/studio/GrowthExportPanel";
+import { VocabPhonicsTab } from "@/components/studio/VocabPhonicsTab";
+import { ArtLabTab } from "@/components/studio/ArtLabTab";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
 import {
   designConfigToQueryString,
@@ -81,35 +76,9 @@ export interface WorkbenchProject {
   cards: WorkbenchCard[];
 }
 
-const CHUNK_CYCLE: PhonicsChunkType[] = ["consonant", "vowel", "silent"];
+type StudioTab = "vocab" | "art" | "design" | "export";
 
-function renderPhonicsPreview(syllables: PhonicsSyllable[]) {
-  if (syllables.length === 0) return null;
-  return (
-    <span className="font-phonics inline-flex flex-wrap items-baseline gap-1 text-2xl font-bold tracking-wide">
-      {syllables.map((syl, sIdx) => (
-        <span key={`${syl.text}-${sIdx}`} className="inline-flex items-baseline">
-          {sIdx > 0 && (
-            <span className="mx-1 text-misty-gray/80 select-none">·</span>
-          )}
-          {syl.chunks.map((chunk, cIdx) => {
-            const colorClass =
-              chunk.type === "vowel"
-                ? "text-coral-red"
-                : chunk.type === "silent"
-                  ? "text-misty-gray"
-                  : "text-ink-brown";
-            return (
-              <span key={`${chunk.letters}-${cIdx}`} className={colorClass}>
-                {chunk.letters}
-              </span>
-            );
-          })}
-        </span>
-      ))}
-    </span>
-  );
-}
+const CHUNK_CYCLE: PhonicsChunkType[] = ["consonant", "vowel", "silent"];
 
 export function ProjectWorkbench({
   initialProject,
@@ -118,6 +87,10 @@ export function ProjectWorkbench({
 }) {
   const [project, setProject] = useState<WorkbenchProject>(initialProject);
   const [cards, setCards] = useState<WorkbenchCard[]>(initialProject.cards);
+  const [activeTab, setActiveTab] = useState<StudioTab>(
+    initialProject.cards.length === 0 ? "vocab" : "design"
+  );
+
   const [genMode, setGenMode] = useState<"topic" | "custom">("topic");
   const [genTopic, setGenTopic] = useState(initialProject.topic);
   const [genCount, setGenCount] = useState(8);
@@ -133,17 +106,20 @@ export function ProjectWorkbench({
   const [addingWord, setAddingWord] = useState(false);
   const [savingCardId, setSavingCardId] = useState<string | null>(null);
   const [generatingCardId, setGeneratingCardId] = useState<string | null>(null);
+  const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
   const [batchJob, setBatchJob] = useState<BatchImageJobState | null>(null);
   const [batchConcurrency, setBatchConcurrency] = useState<1 | 2 | 3>(1);
   const [startingBatch, setStartingBatch] = useState(false);
-  const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
-  const [showCanvasGallery, setShowCanvasGallery] = useState(false);
+  const [generatingAudio, setGeneratingAudio] = useState(false);
+  const [showFullDeckGallery, setShowFullDeckGallery] = useState(false);
+
   const [cardDesign, setCardDesign] = useState<CardDesignConfig>(
     normalizeCardDesign(
       initialProject.cardDesign ?? { template: initialProject.cardTemplate }
     )
   );
 
+  const accent: "US" | "UK" = project.accent === "UK" ? "UK" : "US";
   const verifiedCount = cards.filter((c) => c.ipaVerified).length;
   const illustratedCount = cards.filter((c) => Boolean(c.activeImageId)).length;
   const failedCards = cards.filter((c) => c.status === "error");
@@ -237,7 +213,7 @@ export function ProjectWorkbench({
       );
       setBanner({
         tone: "success",
-        text: `词卡「${card.word}」插画已生成（当前共保留 ${data.card.images.length} 个历史版本，可随时对比切换）。`,
+        text: `词卡「${card.word}」插画已生成（当前共保留 ${data.card.images.length} 个历史版本）。`,
       });
     } catch (err) {
       setBanner({
@@ -246,22 +222,6 @@ export function ProjectWorkbench({
       });
     } finally {
       setGeneratingCardId(null);
-    }
-  }
-
-  async function handleSelectImageVersion(cardId: string, imageId: string) {
-    const res = await fetch(`/api/cards/${cardId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ activeImageId: imageId, status: "ready" }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { card?: WorkbenchCard };
-      if (data.card) {
-        setCards((prev) =>
-          prev.map((c) => (c.id === cardId ? data.card! : c))
-        );
-      }
     }
   }
 
@@ -285,7 +245,7 @@ export function ProjectWorkbench({
       setCards((prev) => prev.map((c) => (c.id === cardId ? data.card! : c)));
       setBanner({
         tone: "success",
-        text: `已为词卡「${data.card.word}」上传自定义插画，已自动保存为一个新版本。`,
+        text: `已为词卡「${data.card.word}」上传本地插画。`,
       });
     } catch (err) {
       setBanner({
@@ -294,6 +254,22 @@ export function ProjectWorkbench({
       });
     } finally {
       setUploadingCardId(null);
+    }
+  }
+
+  async function handleSelectImageVersion(cardId: string, imageId: string) {
+    const res = await fetch(`/api/cards/${cardId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ activeImageId: imageId, status: "ready" }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { card?: WorkbenchCard };
+      if (data.card) {
+        setCards((prev) =>
+          prev.map((c) => (c.id === cardId ? data.card! : c))
+        );
+      }
     }
   }
 
@@ -342,7 +318,6 @@ export function ProjectWorkbench({
         meta?: {
           total: number;
           verifiedCount: number;
-          phonicsAutoFixedCount: number;
           mismatches: Array<{ word: string }>;
           fallbackNotice?: string;
         };
@@ -479,6 +454,51 @@ export function ProjectWorkbench({
     }
   }
 
+  async function handleMoveCard(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= cards.length) return;
+    const reordered = [...cards];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(target, 0, moved);
+    setCards(reordered);
+
+    await fetch(`/api/projects/${project.id}/reorder`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cardIds: reordered.map((c) => c.id) }),
+    });
+  }
+
+  async function handleGenerateAudioPack() {
+    setGeneratingAudio(true);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/projects/${project.id}/generate-audio`, {
+        method: "POST",
+      });
+      const data = (await res.json()) as {
+        generated?: number;
+        cachedHits?: number;
+        errors?: Array<{ word: string; error: string }>;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || "生成音频失败");
+      }
+      setBanner({
+        tone: "success",
+        text: `离线 MP3 磨耳朵配音完成：新合成 ${data.generated ?? 0} 条，缓存命中 ${data.cachedHits ?? 0} 条，打包 ZIP 时将自动收录！`,
+      });
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: err instanceof Error ? err.message : "生成音频失败",
+      });
+    } finally {
+      setGeneratingAudio(false);
+    }
+  }
+
   function cycleChunkType(card: WorkbenchCard, sIdx: number, cIdx: number) {
     const syllables = parsePhonicsJson(card.phonicsJson);
     const updated = syllables.map((syl, si) => {
@@ -496,38 +516,80 @@ export function ProjectWorkbench({
     updateLocalCard(card.id, { phonicsJson: JSON.stringify(updated) });
   }
 
+  const tabs: Array<{
+    id: StudioTab;
+    label: string;
+    badge: string;
+    icon: React.ReactNode;
+  }> = [
+    {
+      id: "vocab",
+      label: "词表与拼读",
+      badge: `${cards.length} 词`,
+      icon: <BookOpen className="h-4 w-4" />,
+    },
+    {
+      id: "art",
+      label: "画风与生图",
+      badge: `${illustratedCount}/${cards.length}`,
+      icon: <ImageIcon className="h-4 w-4" />,
+    },
+    {
+      id: "design",
+      label: "样式工坊 (48款)",
+      badge: "实时定制",
+      icon: <Palette className="h-4 w-4" />,
+    },
+    {
+      id: "export",
+      label: "导出与变现",
+      badge: "一鱼五吃",
+      icon: <Download className="h-4 w-4" />,
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
+      {/* STUDIO HEADER */}
+      <div className="rounded-3xl border border-cream-border bg-cream-card p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <Link
               href="/"
-              className="inline-flex items-center gap-1 text-xs font-medium text-misty-gray hover:text-acorn-brown"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-misty-gray hover:text-acorn-brown"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              返回项目列表
+              返回项目工坊
             </Link>
-            <h1 className="mt-2 text-2xl font-bold text-acorn-brown">
+            <h1 className="mt-1.5 text-2xl font-extrabold text-acorn-brown">
               {project.title}
             </h1>
-            <p className="mt-1 text-sm text-misty-gray">
+            <p className="mt-0.5 text-xs text-misty-gray">
               主题：{project.topic} · 画风：{project.stylePreset.name} · 水印：
               {project.watermarkText}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {cards.length > 0 && (
+              <Link
+                href={`/projects/${project.id}/play`}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-coral-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-transform hover:opacity-95 active:scale-[0.98]"
+              >
+                <Gamepad2 className="h-4 w-4" />
+                亲子点读闯关教室
+              </Link>
+            )}
+
             <div className="inline-flex rounded-xl border border-cream-border bg-cream-paper p-1">
               {(["US", "UK"] as const).map((acc) => (
                 <button
                   key={acc}
                   type="button"
                   onClick={() => handleAccentToggle(acc)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
                     project.accent === acc
-                      ? "bg-acorn-brown text-cream-paper shadow-xs"
+                      ? "bg-acorn-brown text-cream-paper shadow-2xs"
                       : "text-ink-brown hover:bg-cream-border/50"
                   }`}
                 >
@@ -535,380 +597,49 @@ export function ProjectWorkbench({
                 </button>
               ))}
             </div>
-            <div className="rounded-xl bg-forest-green-soft px-3.5 py-2 text-xs font-semibold text-forest-green">
-              权威音标校验：{verifiedCount} / {cards.length}
-            </div>
-            <div className="rounded-xl bg-cream-paper px-3.5 py-2 text-xs font-semibold text-acorn-brown">
-              水彩插画：{illustratedCount} / {cards.length}
+
+            <div className="rounded-xl bg-forest-green-soft px-3 py-1.5 text-xs font-bold text-forest-green">
+              IPA 校验 {verifiedCount}/{cards.length}
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Step 2: Batch Watercolor Illustration Generation */}
-      {cards.length > 0 && (
-        <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-bold text-acorn-brown">
-                <ImageIcon className="h-4 w-4 text-forest-green" />
-                步骤 2：批量生成绘本水彩插画（并发队列 + 历史版本保留）
-              </h2>
-              <p className="mt-1 text-xs text-misty-gray">
-                自动拼接「{project.stylePreset.name}」画风前缀与严格无字约束，默认串行（并发度 1）以防接口限流，支持 429 Retry-After 自动退避与单卡历史版本切换。
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-2.5 py-1.5 text-xs">
-                <span className="text-misty-gray">并发度</span>
-                {([1, 2, 3] as const).map((level) => (
-                  <button
-                    key={level}
-                    type="button"
-                    disabled={startingBatch || (batchJob !== null && !batchJob.done)}
-                    onClick={() => setBatchConcurrency(level)}
-                    className={`rounded-lg px-2 py-0.5 font-semibold transition-colors ${
-                      batchConcurrency === level
-                        ? "bg-acorn-brown text-cream-paper"
-                        : "text-ink-brown hover:bg-cream-border/50"
-                    }`}
-                  >
-                    {level === 1 ? "1 (推荐)" : String(level)}
-                  </button>
-                ))}
-              </div>
-              {failedCards.length > 0 && (
-                <button
-                  type="button"
-                  disabled={
-                    startingBatch || (batchJob !== null && !batchJob.done)
-                  }
-                  onClick={() =>
-                    handleStartBatchImages({
-                      cardIds: failedCards.map((c) => c.id),
-                      onlyMissing: false,
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-coral-red px-3.5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+        {/* 4-TAB CREATIVE STUDIO NAVIGATION */}
+        <div className="mt-5 grid grid-cols-2 gap-2 border-t border-cream-border pt-4 sm:grid-cols-4">
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left transition-all ${
+                  isActive
+                    ? "border-acorn-brown bg-acorn-brown text-cream-paper shadow-sm"
+                    : "border-cream-border bg-cream-paper/75 text-acorn-brown hover:border-acorn-brown/40 hover:bg-cream-paper"
+                }`}
+              >
+                <span className="flex items-center gap-2 text-xs font-bold sm:text-sm">
+                  {tab.icon}
+                  {tab.label}
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    isActive
+                      ? "bg-white/20 text-cream-paper"
+                      : "bg-cream-card text-misty-gray"
+                  }`}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  仅重试失败词卡 ({failedCards.length})
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={
-                  startingBatch ||
-                  (batchJob !== null && !batchJob.done) ||
-                  illustratedCount === cards.length
-                }
-                onClick={() => handleStartBatchImages({ onlyMissing: true })}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-forest-green px-4 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                批量生成缺失插画 ({cards.length - illustratedCount})
-              </button>
-              <button
-                type="button"
-                disabled={
-                  startingBatch || (batchJob !== null && !batchJob.done)
-                }
-                onClick={() => handleStartBatchImages({ onlyMissing: false })}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2 text-xs font-semibold text-acorn-brown hover:bg-cream-border/50 disabled:opacity-50"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                全部重新生成
-              </button>
-            </div>
-          </div>
-
-          {batchJob && (
-            <div className="mt-4 rounded-2xl border border-cream-border bg-cream-paper p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-acorn-brown">
-                <span>
-                  {batchJob.done
-                    ? `批量生图已完成（并发度 ${batchJob.concurrency}）：成功 ${batchJob.completed} 张，失败 ${batchJob.failed} 张`
-                    : `正在生成插画（并发度 ${batchJob.concurrency}）：已完成 ${batchJob.completed + batchJob.failed} / ${batchJob.total}`}
+                  {tab.badge}
                 </span>
-                <span>
-                  {Math.round(
-                    ((batchJob.completed + batchJob.failed) /
-                      Math.max(1, batchJob.total)) *
-                      100
-                  )}
-                  %
-                </span>
-              </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-cream-border">
-                <div
-                  className="h-full rounded-full bg-forest-green transition-all duration-300"
-                  style={{
-                    width: `${
-                      ((batchJob.completed + batchJob.failed) /
-                        Math.max(1, batchJob.total)) *
-                      100
-                    }%`,
-                  }}
-                />
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {batchJob.items.map((item) => (
-                  <span
-                    key={item.cardId}
-                    title={item.error || item.status}
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                      item.status === "done"
-                        ? "bg-forest-green-soft text-forest-green"
-                        : item.status === "failed"
-                          ? "bg-coral-red-soft text-coral-red"
-                          : item.status === "running"
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-cream-card text-misty-gray"
-                    }`}
-                  >
-                    {item.status === "running" && (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    )}
-                    {item.word}
-                    {item.status === "failed" ? " (失败)" : ""}
-                  </span>
-                ))}
-              </div>
-
-              {batchJob.items.some((item) => item.status === "failed") && (
-                <div className="mt-3 rounded-xl border border-coral-red/25 bg-coral-red-soft/70 p-3 text-xs text-coral-red">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold">失败详情：</span>
-                    {batchJob.done && (
-                      <button
-                        type="button"
-                        disabled={startingBatch}
-                        onClick={() =>
-                          handleStartBatchImages({
-                            cardIds: batchJob.items
-                              .filter((i) => i.status === "failed")
-                              .map((i) => i.cardId),
-                            onlyMissing: false,
-                          })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg bg-coral-red px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90"
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                        重试本批失败项
-                      </button>
-                    )}
-                  </div>
-                  <ul className="mt-1.5 space-y-1 text-[11px] leading-relaxed">
-                    {batchJob.items
-                      .filter((item) => item.status === "failed")
-                      .map((item) => (
-                        <li key={`err-${item.cardId}`} className="break-all">
-                          <span className="font-phonics font-bold">
-                            {item.word}
-                          </span>
-                          ：{item.error || "未知错误"}
-                        </li>
-                      ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Step 3: Live Visual Canvas Preview & Playwright Export */}
-      {cards.length > 0 && (
-        <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-bold text-acorn-brown">
-                <Download className="h-4 w-4 text-coral-red" />
-                步骤 3：统一画布实时预览 & Playwright 一键导出成品包
-              </h2>
-              <p className="mt-1 text-xs text-misty-gray">
-                Web 预览、小红书 3:4 PNG（1242×1656）与 A4 打印 PDF 共享同一套{" "}
-                <code>&lt;WordCardCanvas /&gt;</code> 组件，所见即所得。
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowCanvasGallery((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 text-xs font-medium text-acorn-brown hover:bg-cream-border/50"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              {showCanvasGallery ? "收起实时画布预览" : "展开实时画布预览"}
-            </button>
-          </div>
-
-          {/* Full 8-Template × 6-Palette Interactive Design Studio */}
-          <div className="mt-5">
-            <CardDesignStudio
-              cards={cards.map(mapCardRecordToCanvasData)}
-              topic={project.topic}
-              accent={project.accent === "UK" ? "UK" : "US"}
-              watermarkText={project.watermarkText}
-              design={cardDesign}
-              onChangeDesign={handleDesignChange}
-            />
-          </div>
-
-          <div className="mt-6 border-t border-cream-border pt-6">
-            <GrowthExportPanel
-              projectId={project.id}
-              title={project.title}
-              topic={project.topic}
-              accent={project.accent === "UK" ? "UK" : "US"}
-              watermarkText={project.watermarkText}
-              design={cardDesign}
-              cards={cards.map((c) => ({
-                ...mapCardRecordToCanvasData(c),
-                phoneticUS: c.phoneticUS,
-                phoneticUK: c.phoneticUK,
-                exampleEn: c.exampleEn,
-                exampleZh: c.exampleZh,
-              }))}
-            />
-          </div>
-
-          {showCanvasGallery && (
-            <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {cards.map((card, idx) => (
-                <div key={`canvas-${card.id}`} className="space-y-2">
-                  <WordCardCanvas
-                    card={mapCardRecordToCanvasData(card)}
-                    topic={project.topic}
-                    accent={project.accent === "UK" ? "UK" : "US"}
-                    watermarkText={project.watermarkText}
-                    cardIndex={idx}
-                    totalCards={cards.length}
-                    variant="preview"
-                    design={cardDesign}
-                  />
-                  <div className="flex items-center justify-between px-1 text-[11px] text-misty-gray">
-                    <span className="font-phonics font-semibold text-acorn-brown">
-                      #{idx + 1} {card.word}
-                    </span>
-                    <a
-                      href={`/render/xhs/${card.id}?${designConfigToQueryString(cardDesign)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 hover:text-acorn-brown"
-                    >
-                      打开 3:4 渲染页
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Vocabulary Generator */}
-      <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-base font-bold text-acorn-brown">
-            <Sparkles className="h-4 w-4 text-coral-red" />
-            步骤 1：词表生成 & 权威 IPA 双校验
-          </h2>
-          <div className="inline-flex rounded-xl border border-cream-border bg-cream-paper p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setGenMode("topic")}
-              className={`rounded-lg px-3 py-1 font-semibold ${
-                genMode === "topic"
-                  ? "bg-acorn-brown text-cream-paper"
-                  : "text-ink-brown"
-              }`}
-            >
-              主题自动生成
-            </button>
-            <button
-              type="button"
-              onClick={() => setGenMode("custom")}
-              className={`rounded-lg px-3 py-1 font-semibold ${
-                genMode === "custom"
-                  ? "bg-acorn-brown text-cream-paper"
-                  : "text-ink-brown"
-              }`}
-            >
-              粘贴自定义词表
-            </button>
-          </div>
+              </button>
+            );
+          })}
         </div>
-
-        <form onSubmit={handleGenerateVocab} className="mt-4 space-y-4">
-          {genMode === "topic" ? (
-            <div className="grid gap-4 sm:grid-cols-4">
-              <div className="sm:col-span-3">
-                <label className="block text-xs font-semibold text-ink-brown">
-                  启蒙主题描述
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={genTopic}
-                  onChange={(e) => setGenTopic(e.target.value)}
-                  placeholder="例如：Fruits 水果 / Woodland Animals 森林动物"
-                  className="mt-1 w-full rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2 text-sm text-ink-brown outline-none focus:border-acorn-brown"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-ink-brown">
-                  词条数量
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={24}
-                  value={genCount}
-                  onChange={(e) => setGenCount(Number(e.target.value))}
-                  className="mt-1 w-full rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2 text-sm text-ink-brown outline-none focus:border-acorn-brown"
-                />
-              </div>
-            </div>
-          ) : (
-            <div>
-              <label className="block text-xs font-semibold text-ink-brown">
-                输入英文单词（逗号、分号或换行分隔，支持词组如 ice cream）
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={customWordsText}
-                onChange={(e) => setCustomWordsText(e.target.value)}
-                placeholder={"apple, banana, grape, peach, ice cream"}
-                className="mt-1 w-full rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2 font-phonics text-sm text-ink-brown outline-none focus:border-acorn-brown"
-              />
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex items-center gap-2 text-xs text-ink-brown/80">
-              <input
-                type="checkbox"
-                checked={replaceExisting}
-                onChange={(e) => setReplaceExisting(e.target.checked)}
-                className="rounded border-cream-border accent-acorn-brown"
-              />
-              覆盖当前已有词表
-            </label>
-            <button
-              type="submit"
-              disabled={generating}
-              className="inline-flex items-center gap-2 rounded-xl bg-acorn-brown px-5 py-2.5 text-sm font-semibold text-cream-paper transition-colors hover:bg-acorn-brown-light disabled:opacity-60"
-            >
-              <ListPlus className="h-4 w-4" />
-              {generating ? "正在生成并校验 IPA..." : "生成词表并自动校验音标"}
-            </button>
-          </div>
-        </form>
 
         {banner && (
           <div
-            className={`mt-4 rounded-xl px-4 py-3 text-xs leading-relaxed ${
+            className={`mt-4 rounded-2xl px-4 py-3 text-xs font-medium leading-relaxed ${
               banner.tone === "error"
                 ? "bg-coral-red-soft text-coral-red"
                 : banner.tone === "success"
@@ -919,407 +650,176 @@ export function ProjectWorkbench({
             {banner.text}
           </div>
         )}
-      </section>
+      </div>
 
-      {/* Manual quick add + Card list */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-acorn-brown">
-            词表审核与自然拼读编辑 ({cards.length} 词)
-          </h2>
-          <form onSubmit={handleAddSingleCard} className="flex items-center gap-2">
-            <input
-              type="text"
-              value={newWord}
-              onChange={(e) => setNewWord(e.target.value)}
-              placeholder="快速添加单词 (如 cake)"
-              className="w-48 rounded-xl border border-cream-border bg-cream-card px-3 py-1.5 font-phonics text-sm outline-none focus:border-acorn-brown"
-            />
-            <button
-              type="submit"
-              disabled={addingWord || !newWord.trim()}
-              className="inline-flex items-center gap-1 rounded-xl border border-cream-border bg-cream-card px-3 py-1.5 text-xs font-semibold text-acorn-brown hover:bg-cream-paper disabled:opacity-50"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              添加
-            </button>
-          </form>
-        </div>
+      {activeTab === "vocab" && (
+        <VocabPhonicsTab
+          cards={cards}
+          accent={accent}
+          genMode={genMode}
+          setGenMode={setGenMode}
+          genTopic={genTopic}
+          setGenTopic={setGenTopic}
+          genCount={genCount}
+          setGenCount={setGenCount}
+          customWordsText={customWordsText}
+          setCustomWordsText={setCustomWordsText}
+          replaceExisting={replaceExisting}
+          setReplaceExisting={setReplaceExisting}
+          generating={generating}
+          onGenerateVocab={handleGenerateVocab}
+          newWord={newWord}
+          setNewWord={setNewWord}
+          addingWord={addingWord}
+          onAddSingleCard={handleAddSingleCard}
+          savingCardId={savingCardId}
+          onUpdateLocalCard={updateLocalCard}
+          onSaveCard={handleSaveCard}
+          onDeleteCard={handleDeleteCard}
+          onMoveCard={handleMoveCard}
+          onCycleChunkType={cycleChunkType}
+        />
+      )}
 
-        <p className="text-xs text-misty-gray">
-          教学着色图例：
-          <span className="ml-2 font-phonics font-bold text-coral-red">
-            珊瑚红 = 元音/元音组合
-          </span>
-          <span className="ml-3 font-phonics font-bold text-ink-brown">
-            深暖棕 = 辅音
-          </span>
-          <span className="ml-3 font-phonics font-bold text-misty-gray">
-            浅雾灰 = 静音字母 (Magic E / kn-)
-          </span>
-          <span className="ml-3">（点击下方任意拼读音块可循环切换配色类型）</span>
-        </p>
+      {activeTab === "art" && (
+        <ArtLabTab
+          cards={cards}
+          stylePresetName={project.stylePreset.name}
+          illustratedCount={illustratedCount}
+          failedCards={failedCards}
+          batchJob={batchJob}
+          batchConcurrency={batchConcurrency}
+          setBatchConcurrency={setBatchConcurrency}
+          startingBatch={startingBatch}
+          generatingCardId={generatingCardId}
+          uploadingCardId={uploadingCardId}
+          onStartBatch={handleStartBatchImages}
+          onUpdateLocalCard={updateLocalCard}
+          onGenerateSingle={handleGenerateSingleImage}
+          onUploadImage={handleUploadCardImage}
+          onSelectVersion={handleSelectImageVersion}
+        />
+      )}
 
-        {cards.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-cream-border bg-cream-card/70 px-6 py-12 text-center text-sm text-misty-gray">
-            上方点击「生成词表并自动校验音标」或输入自定义词表，即可自动完成权威美/英音标查表与彩色自然拼读拆解。
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {cards.map((card, index) => {
-              const syllables = parsePhonicsJson(card.phonicsJson);
-              const isSaving = savingCardId === card.id;
+      {activeTab === "design" && (
+        <section className="space-y-5 rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
+          {cards.length === 0 ? (
+            <div className="py-12 text-center text-sm text-misty-gray">
+              请先在「词表与拼读」添加或生成至少 1 个词条，再进入样式工坊定制外观。
+            </div>
+          ) : (
+            <>
+              <CardDesignStudio
+                cards={cards.map(mapCardRecordToCanvasData)}
+                topic={project.topic}
+                accent={accent}
+                watermarkText={project.watermarkText}
+                design={cardDesign}
+                onChangeDesign={handleDesignChange}
+              />
 
-              return (
-                <div
-                  key={card.id}
-                  className="rounded-3xl border border-cream-border bg-cream-card p-5 shadow-xs"
+              <div className="border-t border-cream-border pt-4">
+                <button
+                  type="button"
+                  onClick={() => setShowFullDeckGallery((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-4 py-2 text-xs font-bold text-acorn-brown hover:bg-cream-border/50"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-cream-border pb-3">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-cream-paper font-phonics text-xs font-bold text-acorn-brown">
-                        {index + 1}
-                      </span>
-                      {renderPhonicsPreview(syllables)}
-                      <span className="font-ipa rounded-full bg-cream-paper px-3 py-0.5 text-sm text-acorn-brown">
-                        {project.accent === "UK"
-                          ? card.phoneticUK || "—"
-                          : card.phoneticUS || "—"}
-                      </span>
+                  <Eye className="h-3.5 w-3.5" />
+                  {showFullDeckGallery
+                    ? "收起全套词卡画廊"
+                    : `展开预览全套 ${cards.length} 张词卡`}
+                </button>
 
-                      {card.ipaVerified ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-forest-green-soft px-2.5 py-0.5 text-xs font-medium text-forest-green">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          权威词典已校验
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-800">
-                          <AlertTriangle className="h-3.5 w-3.5" />
-                          {card.ipaSource === "composed"
-                            ? "词组拼接 · 建议核对"
-                            : "未命中词典 · 待核对"}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={() =>
-                          handleSaveCard(card, { reverifyIpa: true })
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 text-xs font-medium text-acorn-brown hover:bg-cream-border/50"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        采用权威音标
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={() => handleSaveCard(card)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-acorn-brown px-3 py-1.5 text-xs font-semibold text-cream-paper hover:bg-acorn-brown-light disabled:opacity-60"
-                      >
-                        <Save className="h-3.5 w-3.5" />
-                        {isSaving ? "保存中..." : "保存修改"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteCard(card.id)}
-                        className="rounded-lg p-1.5 text-misty-gray hover:bg-coral-red-soft hover:text-coral-red"
-                        aria-label="删除词卡"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Interactive phonics chunk toggles */}
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-misty-gray">拼读音块：</span>
-                    {syllables.map((syl, sIdx) => (
-                      <div
-                        key={`edit-${syl.text}-${sIdx}`}
-                        className="inline-flex items-center gap-1 rounded-xl border border-cream-border bg-cream-paper px-2 py-1"
-                      >
-                        {syl.chunks.map((chunk, cIdx) => {
-                          const chipStyle =
-                            chunk.type === "vowel"
-                              ? "bg-coral-red-soft text-coral-red border-coral-red/30"
-                              : chunk.type === "silent"
-                                ? "bg-stone-100 text-misty-gray border-stone-300"
-                                : "bg-white text-ink-brown border-cream-border";
-                          return (
-                            <button
-                              key={`chip-${chunk.letters}-${cIdx}`}
-                              type="button"
-                              title="点击切换 元音 / 辅音 / 静音字母"
-                              onClick={() => cycleChunkType(card, sIdx, cIdx)}
-                              className={`rounded-md border px-2 py-0.5 font-phonics text-xs font-bold transition-transform active:scale-95 ${chipStyle}`}
-                            >
-                              {chunk.letters}
-                            </button>
-                          );
-                        })}
+                {showFullDeckGallery && (
+                  <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    {cards.map((card, idx) => (
+                      <div key={`deck-${card.id}`} className="space-y-1.5">
+                        <WordCardCanvas
+                          card={mapCardRecordToCanvasData(card)}
+                          topic={project.topic}
+                          accent={accent}
+                          watermarkText={project.watermarkText}
+                          cardIndex={idx}
+                          totalCards={cards.length}
+                          variant="preview"
+                          design={cardDesign}
+                        />
+                        <div className="flex items-center justify-between px-1 text-[11px] text-misty-gray">
+                          <span className="font-phonics font-bold text-acorn-brown">
+                            #{idx + 1} {card.word}
+                          </span>
+                          <a
+                            href={`/render/xhs/${card.id}?${designConfigToQueryString(cardDesign)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 hover:text-acorn-brown"
+                          >
+                            原画
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
                       </div>
                     ))}
-                    <button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={() =>
-                        handleSaveCard(card, { autoSplitPhonics: true })
-                      }
-                      className="text-xs text-acorn-brown underline-offset-2 hover:underline"
-                    >
-                      重置自动拆词
-                    </button>
                   </div>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
 
-                  {/* Editable fields */}
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-misty-gray">
-                        英文单词
-                      </label>
-                      <input
-                        type="text"
-                        value={card.word}
-                        onChange={(e) =>
-                          updateLocalCard(card.id, { word: e.target.value })
-                        }
-                        className="mt-1 w-full rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 font-phonics text-sm font-semibold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-misty-gray">
-                        美式音标 (US)
-                      </label>
-                      <input
-                        type="text"
-                        value={card.phoneticUS}
-                        onChange={(e) =>
-                          updateLocalCard(card.id, {
-                            phoneticUS: e.target.value,
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 font-ipa text-sm"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-misty-gray">
-                        英式音标 (UK)
-                      </label>
-                      <input
-                        type="text"
-                        value={card.phoneticUK}
-                        onChange={(e) =>
-                          updateLocalCard(card.id, {
-                            phoneticUK: e.target.value,
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 font-ipa text-sm"
-                      />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-misty-gray">
-                          词性
-                        </label>
-                        <input
-                          type="text"
-                          value={card.partOfSpeech}
-                          onChange={(e) =>
-                            updateLocalCard(card.id, {
-                              partOfSpeech: e.target.value,
-                            })
-                          }
-                          className="mt-1 w-full rounded-lg border border-cream-border bg-cream-paper px-2 py-1.5 text-sm"
-                        />
-                      </div>
-                      <div className="col-span-2">
-                        <label className="block text-[11px] font-semibold text-misty-gray">
-                          中文释义
-                        </label>
-                        <input
-                          type="text"
-                          value={card.meaningZh}
-                          onChange={(e) =>
-                            updateLocalCard(card.id, {
-                              meaningZh: e.target.value,
-                            })
-                          }
-                          className="mt-1 w-full rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 text-sm"
-                        />
-                      </div>
-                    </div>
+      {activeTab === "export" && (
+        <div className="space-y-6">
+          {cards.length === 0 ? (
+            <div className="rounded-3xl border border-cream-border bg-cream-card py-12 text-center text-sm text-misty-gray">
+              请先在「词表与拼读」生成词条后再导出成品资料包。
+            </div>
+          ) : (
+            <>
+              <GrowthExportPanel
+                projectId={project.id}
+                title={project.title}
+                topic={project.topic}
+                accent={accent}
+                watermarkText={project.watermarkText}
+                design={cardDesign}
+                cards={cards.map((c) => ({
+                  ...mapCardRecordToCanvasData(c),
+                  phoneticUS: c.phoneticUS,
+                  phoneticUK: c.phoneticUK,
+                  exampleEn: c.exampleEn,
+                  exampleZh: c.exampleZh,
+                }))}
+              />
 
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-semibold text-misty-gray">
-                        英文亲子例句
-                      </label>
-                      <input
-                        type="text"
-                        value={card.exampleEn}
-                        onChange={(e) =>
-                          updateLocalCard(card.id, {
-                            exampleEn: e.target.value,
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 text-sm"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-semibold text-misty-gray">
-                        中文例句翻译
-                      </label>
-                      <input
-                        type="text"
-                        value={card.exampleZh}
-                        onChange={(e) =>
-                          updateLocalCard(card.id, {
-                            exampleZh: e.target.value,
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 text-sm"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2 lg:col-span-4">
-                      <label className="block text-[11px] font-semibold text-misty-gray">
-                        英文水彩插画主体描述 (Image Prompt Subject)
-                      </label>
-                      <input
-                        type="text"
-                        value={card.imagePrompt}
-                        onChange={(e) =>
-                          updateLocalCard(card.id, {
-                            imagePrompt: e.target.value,
-                          })
-                        }
-                        className="mt-1 w-full rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 text-xs text-ink-brown/90"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Per-card illustration preview, single regeneration & version history */}
-                  <div className="mt-4 flex flex-col gap-4 border-t border-cream-border pt-4 sm:flex-row sm:items-center">
-                    <div className="relative flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-cream-border bg-cream-paper">
-                      {(() => {
-                        const activeImg =
-                          card.images.find(
-                            (img) => img.id === card.activeImageId
-                          ) ?? card.images[0];
-                        if (!activeImg) {
-                          return (
-                            <span className="px-2 text-center text-[11px] text-misty-gray">
-                              待生成水彩插画
-                            </span>
-                          );
-                        }
-                        return (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={`/api/assets/${activeImg.filePath}`}
-                            alt={card.word}
-                            className="h-full w-full object-contain p-1"
-                            style={{
-                              WebkitMaskImage:
-                                "radial-gradient(circle at center, black 68%, transparent 100%)",
-                              maskImage:
-                                "radial-gradient(circle at center, black 68%, transparent 100%)",
-                            }}
-                          />
-                        );
-                      })()}
-                    </div>
-
-                    <div className="flex-1 space-y-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={generatingCardId === card.id}
-                          onClick={() => handleGenerateSingleImage(card)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-forest-green px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
-                        >
-                          {generatingCardId === card.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Wand2 className="h-3.5 w-3.5" />
-                          )}
-                          {generatingCardId === card.id
-                            ? "正在绘制水彩插画..."
-                            : card.images.length > 0
-                              ? "单张重绘（保留历史版本）"
-                              : "生成该词卡插画"}
-                        </button>
-                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 text-xs font-semibold text-acorn-brown hover:bg-cream-border/50">
-                          {uploadingCardId === card.id
-                            ? "上传中..."
-                            : "上传本地插画"}
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            className="hidden"
-                            disabled={uploadingCardId === card.id}
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) {
-                                void handleUploadCardImage(card.id, file);
-                              }
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-                        {card.images.length > 0 && (
-                          <span className="inline-flex items-center gap-1 text-xs text-misty-gray">
-                            <History className="h-3.5 w-3.5" />
-                            共 {card.images.length} 个版本（点击缩略图择优切换）
-                          </span>
-                        )}
-                      </div>
-
-                      {card.images.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          {card.images.map((img, vIdx) => {
-                            const isSelected =
-                              img.id ===
-                              (card.activeImageId ?? card.images[0]?.id);
-                            return (
-                              <button
-                                key={img.id}
-                                type="button"
-                                onClick={() =>
-                                  handleSelectImageVersion(card.id, img.id)
-                                }
-                                title={`版本 ${card.images.length - vIdx} · ${img.model}`}
-                                className={`relative h-14 w-14 overflow-hidden rounded-xl border-2 bg-cream-paper transition-all ${
-                                  isSelected
-                                    ? "border-coral-red ring-2 ring-coral-red/25"
-                                    : "border-cream-border opacity-75 hover:opacity-100"
-                                }`}
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={`/api/assets/${img.filePath}`}
-                                  alt={`${card.word} v${card.images.length - vIdx}`}
-                                  className="h-full w-full object-cover"
-                                />
-                                <span className="absolute right-0.5 bottom-0.5 rounded bg-ink-brown/75 px-1 text-[9px] text-white">
-                                  v{card.images.length - vIdx}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </div>
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-cream-border bg-cream-card p-5 shadow-xs">
+                <div>
+                  <h4 className="flex items-center gap-2 text-sm font-bold text-acorn-brown">
+                    <Volume2 className="h-4 w-4 text-forest-green" />
+                    磨耳朵离线 MP3 音频包（可选增强 · 自动打进 ZIP）
+                  </h4>
+                  <p className="mt-0.5 text-xs text-misty-gray">
+                    浏览器内点读已免费即时可用；如需将单词慢读/常速/例句 MP3 随打印包一起交付，可点击批量合成（自动内容哈希缓存）。
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                <button
+                  type="button"
+                  disabled={generatingAudio}
+                  onClick={handleGenerateAudioPack}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-forest-green bg-forest-green-soft px-4 py-2 text-xs font-bold text-forest-green hover:bg-forest-green hover:text-white disabled:opacity-60"
+                >
+                  {generatingAudio ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5" />
+                  )}
+                  {generatingAudio ? "正在合成 MP3..." : "批量合成离线 MP3 音频包"}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

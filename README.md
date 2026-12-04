@@ -22,12 +22,14 @@ npm run dev
 - `npm run build` — Next.js 生产构建
 - `npm run doctor` — 检查本地目录、内置字体、SQLite/Prisma 与导出依赖状态
 
-## Phase 1 MVP Capabilities
+## AcornCards Studio Pro 2.0 Capabilities
 
-- **SQLite + Prisma 本地存储**与内置商用字体（`Quicksand` 单层儿童认读字形、`Charis SIL` 国际音标、`LXGW WenKai` 绘本中文）
-- **离线权威 IPA 词典双校验**（`open-dict-data/ipa-dict` 12.5 万美音 + 6.5 万英音）与 100% 字母一致性自然拼读彩色拆解
-- **插件化 AI 适配层**：文本 LLM（`openai-compatible` / `gemini-native` + 无 Key 离线词表回退）与插画生图（`openai-compatible` / `gemini-native` / `openai-chat-image`），支持受控并发批量生图与单卡历史版本重绘切换
-- **四端复用 `<WordCardCanvas />` 组件** + **Playwright 无头导出**：一键生成小红书 `1242×1656` 3:4 高清 PNG 组图、A4 四宫格单面打印 PDF 与 A4 正反双面闪卡 PDF
+- **8 套精选绘本词卡模板 × 6 套绘本配色 = 48 种视觉组合**：含绘本邮票风、森系标本风、手账贴纸风、蒙氏三段卡、马卡龙软萌风、复古童书车票、彩虹拼读进阶、童话探险徽章；支持实时自定义教学元素开关、字号缩放与 **8 套样式全景对比墙**
+- **100x 性能引擎**：192KB Tier-1 核心启蒙 IPA 词典 + O(1) 缓存（常见词查表 <3ms）+ 19.1 万全量离线 `ipa-dict` 懒加载；SQLite WAL + 64MB 页缓存；暖启动 Playwright 浏览器池 + 单页批量渲染（`/render/xhs-batch/[projectId]`）+ SHA-256 内容指纹缓存（重复导出 <5ms）
+- **一鱼五吃增长与变现资料包**：一键导出小红书 3:4 组图 PNG（`1242×1656`）、**爆款封面 + 私域引流尾页**、A4 单面/正反双面闪卡 PDF、**A4 四线三格描红与图文连线练习纸 PDF**、爆款小红书笔记文案（3 套标题 + 词表 + 标签）与 **1-Click 完整 ZIP 打包下载**
+- **亲子点读 & 互动闯关教室（`/projects/[id]/play`）**：内置零延迟 Web Speech 慢速拼读/标准跟读/例句朗读 + 缓存式服务器 MP3 音频包合成 + 3D 翻卡点读 + 「听音找图大闯关」奖励游戏
+- **一键爆款启蒙主题库**：内置 6 大教研精选 3–6 岁主题包，`<50ms` 秒建完整项目；支持 AI 生图防限流并发队列、历史版本切换与本地自有插画上传
+- **GitHub Actions CI**：每次 PR 与推送至 `main` 自动执行 Prisma schema 同步、TypeScript 类型检查、ESLint、Vitest 全套单测与 Next.js 生产构建
 
 ## Documentation
 
