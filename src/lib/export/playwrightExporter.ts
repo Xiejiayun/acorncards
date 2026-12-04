@@ -467,11 +467,17 @@ export async function exportProjectCoverAndTail(params: {
   projectId: string;
   baseUrl: string;
   designQuery?: string;
+  force?: boolean;
 }): Promise<ExportResult> {
   const startedAt = performance.now();
   const project = await prisma.project.findUnique({
     where: { id: params.projectId },
-    include: { cards: { select: { id: true } } },
+    include: {
+      cards: {
+        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+        include: { images: { select: { id: true, filePath: true }, orderBy: { createdAt: "desc" } } },
+      },
+    },
   });
 
   if (!project) {
@@ -479,6 +485,51 @@ export async function exportProjectCoverAndTail(params: {
   }
   if (project.cards.length === 0) {
     throw new Error("该项目还没有词卡");
+  }
+
+  const effectiveDesignQuery = await getEffectiveDesignQuery(project, params);
+  const fingerprint = computeExportFingerprint({
+    v: 3,
+    format: "cover_png",
+    title: project.title,
+    topic: project.topic,
+    accent: project.accent,
+    learningProfile: project.learningProfile,
+    watermarkText: project.watermarkText,
+    designQuery: effectiveDesignQuery,
+    cards: project.cards.map((c) => ({
+      id: c.id,
+      word: c.word,
+      meaningZh: c.meaningZh,
+      activeImageId: c.activeImageId,
+      topImage: c.images[0]?.filePath ?? "",
+    })),
+  });
+
+  const exportRoot = getProjectExportsDir(project.slug);
+  const coverDir = path.join(exportRoot, `cover-${fingerprint}`);
+  const relativeDir = path.relative(DATA_DIR, coverDir).split(path.sep).join("/");
+
+  if (!params.force) {
+    const cachedFiles = tryReadCachedManifest(coverDir);
+    if (cachedFiles) {
+      const job = await prisma.exportJob.create({
+        data: {
+          projectId: project.id,
+          format: "cover_png",
+          status: "done",
+          outputPath: relativeDir,
+        },
+      });
+      return {
+        jobId: job.id,
+        format: "cover_png",
+        outputDir: coverDir,
+        files: cachedFiles,
+        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        cached: true,
+      };
+    }
   }
 
   const job = await prisma.exportJob.create({
@@ -489,8 +540,6 @@ export async function exportProjectCoverAndTail(params: {
     },
   });
 
-  const exportRoot = getProjectExportsDir(project.slug);
-  const coverDir = path.join(exportRoot, "cover-and-tail");
   ensureDir(coverDir);
 
   let context = null;
@@ -502,7 +551,7 @@ export async function exportProjectCoverAndTail(params: {
     });
     const page = await context.newPage();
 
-    const querySuffix = params.designQuery ? `?${params.designQuery}` : "";
+    const querySuffix = effectiveDesignQuery ? `?${effectiveDesignQuery}` : "";
     const url = `${params.baseUrl.replace(/\/+$/, "")}/render/cover/${project.id}${querySuffix}`;
     await page.goto(url, { waitUntil: "load", timeout: 60000 });
     await waitForPageReady(page);
@@ -529,11 +578,13 @@ export async function exportProjectCoverAndTail(params: {
       });
     }
 
+    writeCachedManifest(coverDir, files);
+
     await prisma.exportJob.update({
       where: { id: job.id },
       data: {
         status: "done",
-        outputPath: path.relative(DATA_DIR, coverDir).split(path.sep).join("/"),
+        outputPath: relativeDir,
       },
     });
 
@@ -565,11 +616,17 @@ export async function exportProjectWorksheetPdf(params: {
   projectId: string;
   baseUrl: string;
   designQuery?: string;
+  force?: boolean;
 }): Promise<ExportResult> {
   const startedAt = performance.now();
   const project = await prisma.project.findUnique({
     where: { id: params.projectId },
-    include: { cards: { select: { id: true } } },
+    include: {
+      cards: {
+        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+        include: { images: { select: { id: true, filePath: true }, orderBy: { createdAt: "desc" } } },
+      },
+    },
   });
 
   if (!project) {
@@ -577,6 +634,54 @@ export async function exportProjectWorksheetPdf(params: {
   }
   if (project.cards.length === 0) {
     throw new Error("该项目还没有词卡");
+  }
+
+  const effectiveDesignQuery = await getEffectiveDesignQuery(project, params);
+  const fingerprint = computeExportFingerprint({
+    v: 3,
+    format: "worksheet_pdf",
+    title: project.title,
+    topic: project.topic,
+    accent: project.accent,
+    learningProfile: project.learningProfile,
+    watermarkText: project.watermarkText,
+    designQuery: effectiveDesignQuery,
+    cards: project.cards.map((c) => ({
+      id: c.id,
+      word: c.word,
+      phoneticUS: c.phoneticUS,
+      phoneticUK: c.phoneticUK,
+      ipaVerified: c.ipaVerified,
+      meaningZh: c.meaningZh,
+      exampleEn: c.exampleEn,
+      activeImageId: c.activeImageId,
+      topImage: c.images[0]?.filePath ?? "",
+    })),
+  });
+
+  const exportRoot = getProjectExportsDir(project.slug);
+  const wsDir = path.join(exportRoot, `worksheet-${fingerprint}`);
+
+  if (!params.force) {
+    const cachedFiles = tryReadCachedManifest(wsDir);
+    if (cachedFiles) {
+      const job = await prisma.exportJob.create({
+        data: {
+          projectId: project.id,
+          format: "worksheet_pdf",
+          status: "done",
+          outputPath: cachedFiles[0].relativePath,
+        },
+      });
+      return {
+        jobId: job.id,
+        format: "worksheet_pdf",
+        outputDir: wsDir,
+        files: cachedFiles,
+        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        cached: true,
+      };
+    }
   }
 
   const job = await prisma.exportJob.create({
@@ -587,8 +692,6 @@ export async function exportProjectWorksheetPdf(params: {
     },
   });
 
-  const exportRoot = getProjectExportsDir(project.slug);
-  const wsDir = path.join(exportRoot, "worksheet");
   ensureDir(wsDir);
 
   let context = null;
@@ -600,7 +703,7 @@ export async function exportProjectWorksheetPdf(params: {
     });
     const page = await context.newPage();
 
-    const querySuffix = params.designQuery ? `?${params.designQuery}` : "";
+    const querySuffix = effectiveDesignQuery ? `?${effectiveDesignQuery}` : "";
     const url = `${params.baseUrl.replace(/\/+$/, "")}/render/worksheet/${project.id}${querySuffix}`;
     await page.goto(url, { waitUntil: "load", timeout: 60000 });
     await waitForPageReady(page);
@@ -622,6 +725,16 @@ export async function exportProjectWorksheetPdf(params: {
       .split(path.sep)
       .join("/");
 
+    const files: ExportedFileInfo[] = [
+      {
+        name: fileName,
+        relativePath,
+        url: getAssetPublicUrl(relativePath),
+        sizeBytes: stat.size,
+      },
+    ];
+    writeCachedManifest(wsDir, files);
+
     await prisma.exportJob.update({
       where: { id: job.id },
       data: {
@@ -634,14 +747,7 @@ export async function exportProjectWorksheetPdf(params: {
       jobId: job.id,
       format: "worksheet_pdf",
       outputDir: wsDir,
-      files: [
-        {
-          name: fileName,
-          relativePath,
-          url: getAssetPublicUrl(relativePath),
-          sizeBytes: stat.size,
-        },
-      ],
+      files,
       durationMs: Math.round(performance.now() - startedAt),
       cached: false,
     };
@@ -719,48 +825,43 @@ export async function exportProjectFullBundleZip(params: {
       }),
     ]);
 
-  const zipEntries: ZipEntryInput[] = [];
-
-  for (const f of coverRes.files) {
-    const abs = path.join(DATA_DIR, ...f.relativePath.split("/"));
-    zipEntries.push({
-      name: `01-小红书组图/${f.name}`,
-      data: fs.readFileSync(abs),
-    });
-  }
-  for (const f of xhsRes.files) {
-    const abs = path.join(DATA_DIR, ...f.relativePath.split("/"));
-    zipEntries.push({
-      name: `01-小红书组图/${f.name}`,
-      data: fs.readFileSync(abs),
-    });
-  }
-  for (const f of [...pdfSingleRes.files, ...pdfDuplexRes.files]) {
-    const abs = path.join(DATA_DIR, ...f.relativePath.split("/"));
-    zipEntries.push({
-      name: `02-A4可打印闪卡PDF/${f.name}`,
-      data: fs.readFileSync(abs),
-    });
-  }
-  for (const f of worksheetRes.files) {
-    const abs = path.join(DATA_DIR, ...f.relativePath.split("/"));
-    zipEntries.push({
-      name: `03-A4描红与连线练习纸/${f.name}`,
-      data: fs.readFileSync(abs),
-    });
-  }
+  const diskTasks: Array<{ zipName: string; absPath: string }> = [
+    ...coverRes.files.map((f) => ({
+      zipName: `01-小红书组图/${f.name}`,
+      absPath: path.join(DATA_DIR, ...f.relativePath.split("/")),
+    })),
+    ...xhsRes.files.map((f) => ({
+      zipName: `01-小红书组图/${f.name}`,
+      absPath: path.join(DATA_DIR, ...f.relativePath.split("/")),
+    })),
+    ...[...pdfSingleRes.files, ...pdfDuplexRes.files].map((f) => ({
+      zipName: `02-A4可打印闪卡PDF/${f.name}`,
+      absPath: path.join(DATA_DIR, ...f.relativePath.split("/")),
+    })),
+    ...worksheetRes.files.map((f) => ({
+      zipName: `03-A4描红与连线练习纸/${f.name}`,
+      absPath: path.join(DATA_DIR, ...f.relativePath.split("/")),
+    })),
+  ];
 
   for (const card of project.cards) {
     for (const audio of card.audios) {
       const abs = path.join(DATA_DIR, ...audio.filePath.split("/"));
       if (fs.existsSync(abs)) {
-        zipEntries.push({
-          name: `04-磨耳朵配音音频/${sanitizeFilename(card.word)}-${audio.kind}.mp3`,
-          data: fs.readFileSync(abs),
+        diskTasks.push({
+          zipName: `04-磨耳朵配音音频/${sanitizeFilename(card.word)}-${audio.kind}.mp3`,
+          absPath: abs,
         });
       }
     }
   }
+
+  const zipEntries: ZipEntryInput[] = await Promise.all(
+    diskTasks.map(async (task) => ({
+      name: task.zipName,
+      data: await fs.promises.readFile(task.absPath),
+    }))
+  );
 
   const copy = generateXhsCopywriting({
     title: project.title,

@@ -28,7 +28,12 @@ vi.mock("@/lib/export/browserPool", () => ({
   }),
 }));
 
-import { exportProjectA4Pdf, exportProjectXhsPngs } from "@/lib/export/playwrightExporter";
+import {
+  exportProjectA4Pdf,
+  exportProjectCoverAndTail,
+  exportProjectWorksheetPdf,
+  exportProjectXhsPngs,
+} from "@/lib/export/playwrightExporter";
 
 describe("export content cache", () => {
   const fixtures: Array<{ id: string; slug: string }> = [];
@@ -84,4 +89,39 @@ describe("export content cache", () => {
     expect(repaired.cached).toBe(false);
     expect(repaired.files[0].sizeBytes).toBeGreaterThan(0);
   });
+
+  it.each(["cover", "worksheet"] as const)(
+    "caches and invalidates %s exports by resolved design and card content",
+    async (kind) => {
+      const style = await ensureDefaultStylePreset();
+      const project = await prisma.project.create({
+        data: {
+          title: "Cover/Worksheet cache fixture",
+          slug: `cache-test-${kind}-${Date.now()}`,
+          topic: "test",
+          stylePresetId: style.id,
+          cards: { create: { word: "acorn", meaningZh: "橡果", ipaVerified: true } },
+        },
+        include: { cards: true },
+      });
+      fixtures.push({ id: project.id, slug: project.slug });
+
+      const render =
+        kind === "cover"
+          ? exportProjectCoverAndTail
+          : exportProjectWorksheetPdf;
+      const params = { projectId: project.id, baseUrl: "http://cache-test.invalid" };
+
+      const first = await render(params);
+      expect(first.cached).toBe(false);
+      const second = await render(params);
+      expect(second.cached).toBe(true);
+      expect(second.files).toEqual(first.files);
+
+      await saveProjectDesignConfig(project.id, { palette: "botanical-sage" });
+      const changed = await render(params);
+      expect(changed.cached).toBe(false);
+      expect(changed.outputDir).not.toBe(first.outputDir);
+    }
+  );
 });

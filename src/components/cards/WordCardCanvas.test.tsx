@@ -9,10 +9,24 @@ const card: WordCardData = {
   ipaVerified: true, syllables: [], meaningZh: "机会", partOfSpeech: "n.",
   exampleEn: "This project is an opportunity to learn.", exampleZh: "这个项目是一个学习的机会。",
 };
-const templates: CardTemplateId[] = ["editorial", "study-notes", "travel-notes", "high-contrast"];
+const textTemplates: CardTemplateId[] = [
+  "editorial",
+  "study-notes",
+  "travel-notes",
+  "high-contrast",
+  "cornell-memo",
+  "executive-brief",
+  "boarding-pass",
+  "zen-serif",
+];
+
+const newIllustratedTemplates: CardTemplateId[] = [
+  "picture-stamp",
+  "chalkboard-class",
+];
 
 describe("text-first cards and print faces", () => {
-  it.each(templates)("renders %s with complete study content without requiring an illustration", (template) => {
+  it.each(textTemplates)("renders %s with complete study content without requiring an illustration", (template) => {
     const markup = renderToStaticMarkup(<WordCardCanvas card={card} topic="Working together" accent="UK" watermarkText="My vocabulary" design={{ template }} variant="xhs" />);
     expect(markup).toContain('width:621px;height:828px');
     expect(markup).toContain(card.word);
@@ -22,7 +36,7 @@ describe("text-first cards and print faces", () => {
     expect(markup).not.toContain("水彩插画占位");
   });
 
-  it.each(templates)("keeps answers off the %s recall front and shows them on the back", (template) => {
+  it.each(textTemplates)("keeps answers off the %s recall front and shows them on the back", (template) => {
     const front = renderToStaticMarkup(<WordCardCanvas card={card} topic="Work" accent="US" watermarkText="" design={{ template }} face="front" variant="pdf" />);
     expect(front).toContain(card.word);
     expect(front).not.toContain(card.meaningZh);
@@ -30,6 +44,13 @@ describe("text-first cards and print faces", () => {
     const back = renderToStaticMarkup(<WordCardCanvas card={card} topic="Work" accent="US" watermarkText="" design={{ template }} face="back" variant="pdf" />);
     expect(back).toContain(card.meaningZh);
     expect(back).toContain(card.exampleEn);
+  });
+
+  it.each(newIllustratedTemplates)("renders illustrated template %s cleanly for xhs and pdf", (template) => {
+    const xhs = renderToStaticMarkup(<WordCardCanvas card={card} topic="Classroom" accent="US" watermarkText="AcornCards" design={{ template, palette: "botanical-sage" }} variant="xhs" />);
+    expect(xhs).toContain(`data-card-template="${template}"`);
+    expect(xhs).toContain(card.word);
+    expect(xhs).toContain(card.meaningZh);
   });
 
   it("honors hidden fields for self-testing and fixes clear-read colors independently of selected palette", () => {

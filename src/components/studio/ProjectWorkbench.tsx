@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
@@ -132,6 +132,25 @@ export function ProjectWorkbench({
   const verifiedCount = cards.filter((c) => c.ipaVerified).length;
   const illustratedCount = cards.filter((c) => Boolean(c.activeImageId)).length;
   const failedCards = cards.filter((c) => c.status === "error");
+  const mappedCanvasCards = useMemo(
+    () => cards.map(mapCardRecordToCanvasData),
+    [cards]
+  );
+  const exportCards = useMemo(
+    () =>
+      cards.map((c, idx) => ({
+        ...mappedCanvasCards[idx],
+        phoneticUS: c.phoneticUS,
+        phoneticUK: c.phoneticUK,
+        exampleEn: c.exampleEn,
+        exampleZh: c.exampleZh,
+      })),
+    [cards, mappedCanvasCards]
+  );
+  const designQueryString = useMemo(
+    () => designConfigToQueryString(cardDesign),
+    [cardDesign]
+  );
 
   async function refreshProjectCards() {
     const res = await fetch(`/api/projects/${project.id}`);
@@ -558,7 +577,7 @@ export function ProjectWorkbench({
     {
       id: "design",
       label: "样式工坊",
-      badge: "实时定制",
+      badge: "10+ 方案",
       icon: <Palette className="h-4 w-4" />,
     },
     {
@@ -572,21 +591,26 @@ export function ProjectWorkbench({
   return (
     <div className="space-y-6">
       {/* STUDIO HEADER */}
-      <div className="rounded-3xl border border-cream-border bg-cream-card p-5 shadow-sm sm:p-6">
+      <div className="studio-surface rounded-3xl p-5 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <Link
               href="/"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-misty-gray hover:text-acorn-brown"
+              className="inline-flex items-center gap-1.5 rounded-full border border-cream-border bg-cream-paper px-3 py-1 text-xs font-semibold text-misty-gray transition-colors hover:border-forest-green/40 hover:text-forest-green"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              返回项目工坊
+              返回学习工坊
             </Link>
-            <h1 className="mt-1.5 text-2xl font-extrabold text-acorn-brown">
+            <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-ink-brown sm:text-3xl">
               {project.title}
             </h1>
-            <p className="mt-0.5 text-xs text-misty-gray">
-              {getLearningProfile(project.learningProfile).name} · {project.topic} · {project.stylePreset.name}
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-misty-gray">
+              <span className="rounded-full bg-forest-green-soft px-2.5 py-0.5 font-semibold text-forest-green">
+                {getLearningProfile(project.learningProfile).name}
+              </span>
+              <span>{project.topic}</span>
+              <span>·</span>
+              <span>{project.stylePreset.name}</span>
             </p>
           </div>
 
@@ -595,7 +619,7 @@ export function ProjectWorkbench({
             {cards.length > 0 && designSaveState === "saved" && (
               <Link
                 href={`/projects/${project.id}/play`}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-coral-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-transform hover:opacity-95 active:scale-[0.98]"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-coral-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:opacity-95 active:scale-[0.98]"
               >
                 <Gamepad2 className="h-4 w-4" />
                 开始学习与复习
@@ -610,8 +634,8 @@ export function ProjectWorkbench({
                   onClick={() => handleAccentToggle(acc)}
                   className={`rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
                     project.accent === acc
-                      ? "bg-acorn-brown text-cream-paper shadow-2xs"
-                      : "text-ink-brown hover:bg-cream-border/50"
+                      ? "bg-forest-green text-white shadow-2xs"
+                      : "text-ink-brown hover:bg-cream-card"
                   }`}
                 >
                   {acc === "US" ? "美音 US" : "英音 UK"}
@@ -619,14 +643,14 @@ export function ProjectWorkbench({
               ))}
             </div>
 
-            <div className="rounded-xl bg-forest-green-soft px-3 py-1.5 text-xs font-bold text-forest-green">
+            <div className="rounded-xl border border-forest-green/15 bg-forest-green-soft px-3 py-1.5 text-xs font-bold text-forest-green">
               IPA 校验 {verifiedCount}/{cards.length}
             </div>
           </div>
         </div>
 
         {/* 4-TAB CREATIVE STUDIO NAVIGATION */}
-        <div className="mt-5 grid grid-cols-2 gap-2 border-t border-cream-border pt-4 sm:grid-cols-4">
+        <div className="mt-5 grid grid-cols-2 gap-2.5 border-t border-cream-border pt-5 sm:grid-cols-4">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -635,10 +659,10 @@ export function ProjectWorkbench({
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
                 aria-pressed={isActive}
-                className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left transition-all ${
+                className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left transition-all ${
                   isActive
-                    ? "border-acorn-brown bg-acorn-brown text-cream-paper shadow-sm"
-                    : "border-cream-border bg-cream-paper/75 text-acorn-brown hover:border-acorn-brown/40 hover:bg-cream-paper"
+                    ? "border-forest-green bg-forest-green text-white shadow-sm"
+                    : "border-cream-border bg-cream-paper/75 text-ink-brown hover:border-forest-green/40 hover:bg-cream-paper"
                 }`}
               >
                 <span className="flex items-center gap-2 text-xs font-bold sm:text-sm">
@@ -648,7 +672,7 @@ export function ProjectWorkbench({
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                     isActive
-                      ? "bg-white/20 text-cream-paper"
+                      ? "bg-white/20 text-white"
                       : "bg-cream-card text-misty-gray"
                   }`}
                 >
@@ -737,10 +761,11 @@ export function ProjectWorkbench({
                 {designSaveState === "error" && <button type="button" className="rounded-lg border border-coral-red px-3 py-2 text-coral-red" onClick={() => handleDesignChange(cardDesign)}>重新保存</button>}
               </div>
               <CardDesignStudio
-                cards={cards.map(mapCardRecordToCanvasData)}
+                cards={mappedCanvasCards}
                 topic={project.topic}
                 accent={accent}
                 watermarkText={project.watermarkText}
+                learningProfile={project.learningProfile}
                 design={cardDesign}
                 onChangeDesign={handleDesignChange}
               />
@@ -749,7 +774,7 @@ export function ProjectWorkbench({
                 <button
                   type="button"
                   onClick={() => setShowFullDeckGallery((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-4 py-2 text-xs font-bold text-acorn-brown hover:bg-cream-border/50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-4 py-2 text-xs font-bold text-ink-brown hover:border-forest-green/40 hover:text-forest-green"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   {showFullDeckGallery
@@ -760,9 +785,9 @@ export function ProjectWorkbench({
                 {showFullDeckGallery && (
                   <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                     {cards.slice(0, galleryCount).map((card, idx) => (
-                      <div key={`deck-${card.id}`} className="space-y-1.5">
+                      <div key={`deck-${card.id}`} className="cv-card-item space-y-1.5">
                         <WordCardCanvas
-                          card={mapCardRecordToCanvasData(card)}
+                          card={mappedCanvasCards[idx]}
                           topic={project.topic}
                           accent={accent}
                           watermarkText={project.watermarkText}
@@ -772,14 +797,14 @@ export function ProjectWorkbench({
                           design={cardDesign}
                         />
                         <div className="flex items-center justify-between px-1 text-[11px] text-misty-gray">
-                          <span className="font-phonics font-bold text-acorn-brown">
+                          <span className="font-phonics font-bold text-ink-brown">
                             #{idx + 1} {card.word}
                           </span>
                           <a
-                            href={`/render/xhs/${card.id}?${designConfigToQueryString(cardDesign)}`}
+                            href={`/render/xhs/${card.id}?${designQueryString}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 hover:text-acorn-brown"
+                            className="inline-flex items-center gap-1 hover:text-forest-green"
                           >
                             原画
                             <ExternalLink className="h-3 w-3" />
@@ -812,13 +837,7 @@ export function ProjectWorkbench({
                 accent={accent}
                 watermarkText={project.watermarkText}
                 design={cardDesign}
-                cards={cards.map((c) => ({
-                  ...mapCardRecordToCanvasData(c),
-                  phoneticUS: c.phoneticUS,
-                  phoneticUK: c.phoneticUK,
-                  exampleEn: c.exampleEn,
-                  exampleZh: c.exampleZh,
-                }))}
+                cards={exportCards}
               />
 
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-cream-border bg-cream-card p-5 shadow-xs">

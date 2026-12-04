@@ -78,14 +78,20 @@ describe("Card Mapper & A4 Print Grid Layout", () => {
     ]);
   });
 
-  it("normalizes all 12 templates, 8 palettes, and URL round-trip design config", () => {
-    expect(CARD_TEMPLATES).toHaveLength(12);
-    expect(CARD_PALETTES).toHaveLength(8);
+  it("normalizes all 18 templates, 12 palettes, and URL round-trip design config", () => {
+    expect(CARD_TEMPLATES).toHaveLength(18);
+    expect(CARD_PALETTES).toHaveLength(12);
     expect(normalizeCardTemplate("montessori")).toBe("montessori");
     expect(normalizeCardTemplate("kawaii-pastel")).toBe("kawaii-pastel");
     expect(normalizeCardTemplate("vintage-ticket")).toBe("vintage-ticket");
     expect(normalizeCardTemplate("rainbow-phonics")).toBe("rainbow-phonics");
     expect(normalizeCardTemplate("ocean-explorer")).toBe("ocean-explorer");
+    expect(normalizeCardTemplate("picture-stamp")).toBe("picture-stamp");
+    expect(normalizeCardTemplate("chalkboard-class")).toBe("chalkboard-class");
+    expect(normalizeCardTemplate("cornell-memo")).toBe("cornell-memo");
+    expect(normalizeCardTemplate("executive-brief")).toBe("executive-brief");
+    expect(normalizeCardTemplate("boarding-pass")).toBe("boarding-pass");
+    expect(normalizeCardTemplate("zen-serif")).toBe("zen-serif");
     expect(normalizeCardTemplate("unknown")).toBe("storybook");
 
     const custom = normalizeCardDesign({

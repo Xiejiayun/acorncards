@@ -101,12 +101,12 @@ export function ReviewSession({
           value={session.position}
           max={session.queue.length || 1}
           aria-label="本轮复习进度"
-          className="h-2 w-full appearance-none overflow-hidden rounded-full bg-cream-border [&::-webkit-progress-bar]:bg-cream-border [&::-webkit-progress-value]:bg-acorn-brown [&::-moz-progress-bar]:bg-acorn-brown"
+          className="h-2 w-full appearance-none overflow-hidden rounded-full bg-cream-border [&::-webkit-progress-bar]:bg-cream-border [&::-webkit-progress-value]:bg-forest-green [&::-moz-progress-bar]:bg-forest-green"
         />
       </div>
 
       {complete ? (
-        <div className="rounded-3xl border border-cream-border bg-white p-8 text-center sm:p-12">
+        <div className="studio-surface rounded-3xl p-8 text-center sm:p-12">
           <Check
             aria-hidden="true"
             className="mx-auto mb-4 h-10 w-10 text-forest-green"
@@ -114,13 +114,13 @@ export function ReviewSession({
           <h2
             ref={completionHeading}
             tabIndex={-1}
-            className="text-2xl font-bold text-acorn-brown focus:outline-none"
+            className="text-2xl font-bold text-ink-brown focus:outline-none"
           >
             {session.missed.length
               ? "这一轮完成了，继续巩固一下"
               : "本次词卡全部复习完成"}
           </h2>
-          <p className="mt-3 text-base leading-relaxed text-ink-brown">
+          <p className="mt-3 text-base leading-relaxed text-misty-gray">
             {session.missed.length
               ? `还有 ${session.missed.length} 张想再练习。按自己的节奏，再看一轮。`
               : "试着用刚学过的词说一句话，让它成为自己的表达。"}
@@ -130,7 +130,7 @@ export function ReviewSession({
               <button
                 type="button"
                 onClick={() => restart(true)}
-                className="min-h-12 rounded-xl bg-acorn-brown px-6 py-3 text-base font-semibold text-white"
+                className="studio-primary min-h-12 px-6 py-3 text-base font-semibold"
               >
                 只复习待巩固的 {session.missed.length} 张
               </button>
@@ -138,7 +138,7 @@ export function ReviewSession({
             <button
               type="button"
               onClick={() => restart(false)}
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-cream-border px-6 py-3 text-base font-semibold text-acorn-brown"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-cream-border bg-cream-card px-6 py-3 text-base font-semibold text-ink-brown hover:border-forest-green/40"
             >
               <RotateCcw className="h-4 w-4" />
               重新复习全部
@@ -146,9 +146,9 @@ export function ReviewSession({
           </div>
         </div>
       ) : card ? (
-        <div className="rounded-3xl border border-cream-border bg-white p-6 shadow-sm sm:p-10">
-          <p className="text-sm font-semibold text-acorn-brown">
-            先回想含义，再查看答案
+        <div className="studio-surface rounded-3xl p-6 sm:p-10">
+          <p className="text-xs font-bold tracking-[0.14em] text-forest-green uppercase">
+            ACTIVE RECALL · 先回想含义，再查看答案
           </p>
           <div className="my-7 flex flex-wrap items-center justify-between gap-4">
             <h2 className="min-w-0 break-words font-sans text-4xl leading-tight font-bold tracking-tight text-ink-brown sm:text-5xl">
@@ -160,13 +160,13 @@ export function ReviewSession({
                 speakEnglish(card.word, { accent, mode: "normal" })
               }
               aria-label={`朗读 ${card.word}`}
-              className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-cream-border bg-cream-paper px-4 py-3 text-base font-semibold text-acorn-brown"
+              className="inline-flex min-h-12 items-center gap-2 rounded-2xl border border-cream-border bg-cream-paper px-4 py-3 text-base font-semibold text-forest-green transition-colors hover:bg-forest-green-soft"
             >
               <Volume2 className="h-5 w-5" />
               听发音
             </button>
           </div>
-          <p className="font-ipa text-xl text-acorn-brown">
+          <p className="font-ipa text-xl text-forest-green">
             {accent === "UK"
               ? card.phoneticUK || card.phoneticUS
               : card.phoneticUS || card.phoneticUK}
@@ -182,18 +182,18 @@ export function ReviewSession({
                 tabIndex={-1}
                 className="text-2xl leading-relaxed font-semibold text-ink-brown focus:outline-none"
               >
-                <span className="mr-2 text-base font-normal text-acorn-brown">
+                <span className="mr-2 text-base font-normal text-forest-green">
                   {card.partOfSpeech}
                 </span>
                 {card.meaningZh || "还没有释义，可返回工作台补充。"}
               </p>
               {card.exampleEn && (
-                <div className="rounded-2xl bg-cream-paper p-5">
+                <div className="rounded-2xl border border-cream-border bg-cream-paper p-5">
                   <p className="font-sans text-lg leading-relaxed text-ink-brown">
                     {card.exampleEn}
                   </p>
                   {card.exampleZh && (
-                    <p className="mt-2 text-base leading-relaxed text-acorn-brown">
+                    <p className="mt-2 text-base leading-relaxed text-misty-gray">
                       {card.exampleZh}
                     </p>
                   )}
@@ -202,21 +202,21 @@ export function ReviewSession({
                     onClick={() =>
                       speakEnglish(card.exampleEn, { accent, mode: "example" })
                     }
-                    className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-acorn-brown"
+                    className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-forest-green hover:underline"
                   >
                     <Volume2 className="h-4 w-4" />
                     朗读例句
                   </button>
                 </div>
               )}
-              <p className="text-sm text-acorn-brown">
+              <p className="text-sm text-misty-gray">
                 根据刚才的回想，给自己一个判断：
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() => rate(false)}
-                  className="inline-flex min-h-14 items-center justify-center gap-2 rounded-xl border border-acorn-brown px-5 py-3 text-lg font-semibold text-acorn-brown"
+                  className="inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl border border-forest-green/40 bg-cream-paper px-5 py-3 text-lg font-semibold text-ink-brown transition-colors hover:border-forest-green hover:bg-forest-green-soft"
                 >
                   <RotateCcw className="h-5 w-5" />
                   再练习 <kbd className="ml-2 text-xs opacity-70">1</kbd>
@@ -224,7 +224,7 @@ export function ReviewSession({
                 <button
                   type="button"
                   onClick={() => rate(true)}
-                  className="inline-flex min-h-14 items-center justify-center gap-2 rounded-xl bg-acorn-brown px-5 py-3 text-lg font-semibold text-white"
+                  className="studio-primary inline-flex min-h-14 items-center justify-center gap-2 rounded-2xl px-5 py-3 text-lg font-semibold"
                 >
                   <Check className="h-5 w-5" />
                   已掌握 <kbd className="ml-2 text-xs opacity-70">2</kbd>
@@ -237,7 +237,7 @@ export function ReviewSession({
               type="button"
               aria-label={`查看 ${card.word} 的答案`}
               onClick={() => setRevealed(true)}
-              className="mt-8 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-acorn-brown px-6 py-4 text-lg font-semibold text-white"
+              className="studio-primary mt-8 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl px-6 py-4 text-lg font-semibold"
             >
               <Eye className="h-5 w-5" />
               查看答案
@@ -245,7 +245,7 @@ export function ReviewSession({
           )}
         </div>
       ) : null}
-      <p className="text-center text-sm leading-relaxed text-acorn-brown">
+      <p className="text-center text-sm leading-relaxed text-misty-gray">
         本次进度仅保留在当前复习页面。空格查看答案，1 再练习，2 已掌握；也可用
         Tab 选择按钮。
       </p>

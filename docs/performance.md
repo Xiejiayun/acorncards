@@ -28,9 +28,15 @@ The script creates and deletes only its own `data/tmp/dashboard-benchmark-*` dir
 ## Export responsiveness and cache integrity
 
 - Export navigation waits for page load plus actual font/image readiness and image decoding instead of waiting for network silence. Failed image loads surface an error rather than producing a silent incomplete card. This change has no standalone latency claim.
-- PNG/PDF cache fingerprints include the resolved saved design, normalized query overrides, learning profile and IPA verification state. Editing these settings invalidates stale output; reordering equivalent query parameters does not.
-- Cached files are checked for missing or truncated output before reuse.
-- Real database/filesystem regression tests verify reuse and invalidation. The renderer is explicitly mocked in those tests, so they do not prove print layout or browser rendering quality.
+- PNG, PDF, cover/tail (`cover_png`), and worksheet (`worksheet_pdf`) cache fingerprints all include the resolved saved design, normalized query overrides, learning profile, card content, and IPA verification state. Editing these settings invalidates stale output; reordering equivalent query parameters does not.
+- Cached files are checked for missing or truncated output before reuse, and full ZIP bundle assembly reads source files asynchronously in parallel via `fs.promises.readFile`.
+- Real database/filesystem regression tests verify reuse and invalidation across PNG, PDF, cover/tail, and worksheet formats. The renderer is explicitly mocked in those tests, so they do not prove print layout or browser rendering quality.
+
+## Asset delivery, dictionary LRU, and UI rendering efficiency
+
+- `/api/assets/[...path]` serves local images, audio, PDFs, and ZIP bundles via non-blocking Web `ReadableStream` (`fs.createReadStream`), weak `ETag` + `If-None-Match` (`304 Not Modified`), `Last-Modified`, `Content-Length`, and `HEAD` support instead of synchronous `fs.readFileSync`.
+- `src/lib/dict/ipaLookup.ts` uses O(1) Map-ordered LRU eviction instead of flushing the entire 8,192-entry lookup cache on capacity.
+- Dense 10-candidate galleries, 18-template comparison walls, and project library grids combine `React.memo` on card canvases, O(1) `Map` theme/profile lookups, compiled RegExp caching, React `useTransition`, CSS `content-visibility: auto`, and `experimental.optimizePackageImports: ["lucide-react"]` to keep interaction responsive without claiming unmeasured production Web Vitals.
 
 ## Remaining measurement scope
 

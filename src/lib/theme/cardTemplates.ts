@@ -1,26 +1,42 @@
-export type CardTemplateId =
-  | "storybook"
-  | "botanical"
-  | "meadow"
-  | "montessori"
-  | "kawaii-pastel"
-  | "vintage-ticket"
-  | "rainbow-phonics"
-  | "ocean-explorer"
-  | "editorial"
-  | "study-notes"
-  | "travel-notes"
-  | "high-contrast";
+export const CARD_TEMPLATE_IDS = [
+  "storybook",
+  "botanical",
+  "meadow",
+  "montessori",
+  "kawaii-pastel",
+  "vintage-ticket",
+  "rainbow-phonics",
+  "ocean-explorer",
+  "picture-stamp",
+  "chalkboard-class",
+  "editorial",
+  "study-notes",
+  "travel-notes",
+  "high-contrast",
+  "cornell-memo",
+  "executive-brief",
+  "boarding-pass",
+  "zen-serif",
+] as const;
 
-export type CardPaletteId =
-  | "acorn-warm"
-  | "matcha-forest"
-  | "strawberry-milk"
-  | "honey-butter"
-  | "sky-cloud"
-  | "lavender-dream"
-  | "midnight-ink"
-  | "graphite";
+export type CardTemplateId = (typeof CARD_TEMPLATE_IDS)[number];
+
+export const CARD_PALETTE_IDS = [
+  "acorn-warm",
+  "matcha-forest",
+  "strawberry-milk",
+  "honey-butter",
+  "sky-cloud",
+  "lavender-dream",
+  "midnight-ink",
+  "graphite",
+  "terracotta-clay",
+  "nordic-slate",
+  "atelier-noir",
+  "botanical-sage",
+] as const;
+
+export type CardPaletteId = (typeof CARD_PALETTE_IDS)[number];
 
 export type CardFontScale = "compact" | "standard" | "large";
 
@@ -76,15 +92,31 @@ export const TEMPLATE_COLLECTION_MAP: Record<CardTemplateId, Exclude<TemplateCol
   "vintage-ticket": "everyday",
   "rainbow-phonics": "study",
   "ocean-explorer": "playful",
+  "picture-stamp": "playful",
+  "chalkboard-class": "study",
   editorial: "everyday",
   "study-notes": "study",
   "travel-notes": "everyday",
   "high-contrast": "accessible",
+  "cornell-memo": "study",
+  "executive-brief": "everyday",
+  "boarding-pass": "everyday",
+  "zen-serif": "accessible",
 };
 
+const TEXT_CARD_TEMPLATES = new Set<CardTemplateId>([
+  "editorial",
+  "study-notes",
+  "travel-notes",
+  "high-contrast",
+  "cornell-memo",
+  "executive-brief",
+  "boarding-pass",
+  "zen-serif",
+]);
+
 export function isTextCardTemplate(template: CardTemplateId): boolean {
-  return template === "editorial" || template === "study-notes" ||
-    template === "travel-notes" || template === "high-contrast";
+  return TEXT_CARD_TEMPLATES.has(template);
 }
 
 export const CARD_TEMPLATES: readonly CardTemplateOption[] = [
@@ -153,6 +185,22 @@ export const CARD_TEMPLATES: readonly CardTemplateOption[] = [
     previewSwatches: ["#F0F7FB", "#356284", "#E09F48"],
   },
   {
+    id: "picture-stamp",
+    name: "童话邮票画廊",
+    englishName: "Picture Stamp",
+    tag: "绘本画廊",
+    subtitle: "邮票锯齿画廊卡纸 · 双色角标索引 · 适合视觉记忆与收藏",
+    previewSwatches: ["#FBF4E7", "#C8553D", "#2E523D"],
+  },
+  {
+    id: "chalkboard-class",
+    name: "课堂板书卡",
+    englishName: "Chalkboard Class",
+    tag: "课堂互动",
+    subtitle: "墨绿板书顶栏 · 粉笔节奏刻度线 · 音节分组清晰易读",
+    previewSwatches: ["#F3F7F2", "#274B3A", "#D97B48"],
+  },
+  {
     id: "editorial",
     name: "极简杂志",
     englishName: "Editorial",
@@ -183,6 +231,38 @@ export const CARD_TEMPLATES: readonly CardTemplateOption[] = [
     tag: "全年龄易读",
     subtitle: "固定黑白高对比 · 大字号 · 减少装饰，轻松阅读与打印",
     previewSwatches: ["#FFFFFF", "#111111", "#444444"],
+  },
+  {
+    id: "cornell-memo",
+    name: "康奈尔精读卡",
+    englishName: "Cornell Memo",
+    tag: "学术精读",
+    subtitle: "经典康奈尔双栏分区 · 左侧线索栏与右侧语境详解一目了然",
+    previewSwatches: ["#FAF8F3", "#2E4C6D", "#C8553D"],
+  },
+  {
+    id: "executive-brief",
+    name: "瑞士商务简报",
+    englishName: "Executive Brief",
+    tag: "职场高级",
+    subtitle: "瑞士网格现代排印 · 极细色带与双语应用场景模块",
+    previewSwatches: ["#F7F8FA", "#1F2A37", "#B86B43"],
+  },
+  {
+    id: "boarding-pass",
+    name: "头等舱登机牌",
+    englishName: "Boarding Pass",
+    tag: "出行必备",
+    subtitle: "航空登机牌撕线版式 · 航段式双语短句 · 开口即用",
+    previewSwatches: ["#F2F6F8", "#1F4E5F", "#D98348"],
+  },
+  {
+    id: "zen-serif",
+    name: "舒雅大字书页",
+    englishName: "Zen Bookpage",
+    tag: "护眼长读",
+    subtitle: "温暖米白宣纸感 · 宽舒行距衬线大字 · 静心慢读不累眼",
+    previewSwatches: ["#FAF6EE", "#3D4F40", "#8C5A3C"],
   },
 ] as const;
 
@@ -217,7 +297,7 @@ export const CARD_PALETTES: readonly CardPaletteOption[] = [
     vowel: "#D95D4B",
     vowelSoft: "rgba(217, 93, 75, 0.16)",
     ink: "#3A2F28",
-    muted: "#9A8D81",
+    muted: "#8C7F73",
     tape: "rgba(138, 168, 126, 0.55)",
   },
   {
@@ -233,7 +313,7 @@ export const CARD_PALETTES: readonly CardPaletteOption[] = [
     vowel: "#D4654A",
     vowelSoft: "rgba(212, 101, 74, 0.16)",
     ink: "#2B3A2F",
-    muted: "#7D8E80",
+    muted: "#6B7C6E",
     tape: "rgba(106, 148, 98, 0.5)",
   },
   {
@@ -249,7 +329,7 @@ export const CARD_PALETTES: readonly CardPaletteOption[] = [
     vowel: "#DF566B",
     vowelSoft: "rgba(223, 86, 107, 0.17)",
     ink: "#442C31",
-    muted: "#A48B90",
+    muted: "#957A80",
     tape: "rgba(235, 145, 160, 0.55)",
   },
   {
@@ -260,12 +340,12 @@ export const CARD_PALETTES: readonly CardPaletteOption[] = [
     cardBg: "#FFFDF7",
     border: "#E8D09B",
     primary: "#965E2A",
-    secondary: "#C98D2E",
+    secondary: "#B87E24",
     secondarySoft: "#FDF2D3",
     vowel: "#D95A42",
     vowelSoft: "rgba(217, 90, 66, 0.16)",
     ink: "#42301E",
-    muted: "#A18E76",
+    muted: "#8E7B64",
     tape: "rgba(232, 180, 90, 0.58)",
   },
   {
@@ -276,12 +356,12 @@ export const CARD_PALETTES: readonly CardPaletteOption[] = [
     cardBg: "#FCFDFE",
     border: "#BDD4E6",
     primary: "#345E80",
-    secondary: "#528F85",
+    secondary: "#4A847A",
     secondarySoft: "#E1F2EE",
     vowel: "#DF6250",
     vowelSoft: "rgba(223, 98, 80, 0.16)",
     ink: "#263847",
-    muted: "#7E93A4",
+    muted: "#6B8092",
     tape: "rgba(116, 166, 206, 0.52)",
   },
   {
@@ -292,12 +372,12 @@ export const CARD_PALETTES: readonly CardPaletteOption[] = [
     cardBg: "#FDFBFF",
     border: "#D3C4E8",
     primary: "#5B487E",
-    secondary: "#659073",
+    secondary: "#5B8468",
     secondarySoft: "#E5F2E9",
     vowel: "#D65A76",
     vowelSoft: "rgba(214, 90, 118, 0.17)",
     ink: "#352C47",
-    muted: "#9185A4",
+    muted: "#7E7292",
     tape: "rgba(167, 142, 204, 0.52)",
   },
   {
@@ -332,10 +412,82 @@ export const CARD_PALETTES: readonly CardPaletteOption[] = [
     muted: "#444444",
     tape: "rgba(0, 0, 0, 0.12)",
   },
+  {
+    id: "terracotta-clay",
+    name: "赤陶暖阳",
+    paper: "#FBF3EC",
+    paperAlt: "#F4E3D4",
+    cardBg: "#FFFDFB",
+    border: "#E4C4AC",
+    primary: "#9C462E",
+    secondary: "#3D634D",
+    secondarySoft: "#E7F0EA",
+    vowel: "#C84B31",
+    vowelSoft: "rgba(200, 75, 49, 0.15)",
+    ink: "#33241E",
+    muted: "#846C61",
+    tape: "rgba(200, 118, 86, 0.45)",
+  },
+  {
+    id: "nordic-slate",
+    name: "北欧青灰",
+    paper: "#F3F6F8",
+    paperAlt: "#E4ECEF",
+    cardBg: "#FCFDFE",
+    border: "#C3D0D8",
+    primary: "#2B4657",
+    secondary: "#3F6D66",
+    secondarySoft: "#E4F0EE",
+    vowel: "#B8563A",
+    vowelSoft: "rgba(184, 86, 58, 0.14)",
+    ink: "#1F2E38",
+    muted: "#5C6F7C",
+    tape: "rgba(92, 134, 152, 0.42)",
+  },
+  {
+    id: "atelier-noir",
+    name: "画廊曜石",
+    paper: "#F6F4EF",
+    paperAlt: "#EAE5DC",
+    cardBg: "#FFFEFC",
+    border: "#CFC7B8",
+    primary: "#242220",
+    secondary: "#6E5838",
+    secondarySoft: "#F2ECE0",
+    vowel: "#A64432",
+    vowelSoft: "rgba(166, 68, 50, 0.13)",
+    ink: "#1B1917",
+    muted: "#635D55",
+    tape: "rgba(148, 125, 92, 0.4)",
+  },
+  {
+    id: "botanical-sage",
+    name: "青苔书页",
+    paper: "#F4F6F0",
+    paperAlt: "#E8EDE2",
+    cardBg: "#FEFDF9",
+    border: "#C8D3BE",
+    primary: "#2C4C39",
+    secondary: "#5B7852",
+    secondarySoft: "#E6EFE3",
+    vowel: "#B9503B",
+    vowelSoft: "rgba(185, 80, 59, 0.14)",
+    ink: "#223026",
+    muted: "#5E6E61",
+    tape: "rgba(92, 132, 96, 0.44)",
+  },
 ] as const;
 
-const VALID_TEMPLATE_IDS = new Set<string>(CARD_TEMPLATES.map((t) => t.id));
-const VALID_PALETTE_IDS = new Set<string>(CARD_PALETTES.map((p) => p.id));
+const VALID_TEMPLATE_IDS = new Set<string>(CARD_TEMPLATE_IDS);
+const VALID_PALETTE_IDS = new Set<string>(CARD_PALETTE_IDS);
+
+export const CARD_TEMPLATE_MAP = new Map<CardTemplateId, CardTemplateOption>(
+  CARD_TEMPLATES.map((t) => [t.id, t])
+);
+
+export const CARD_PALETTE_MAP = new Map<CardPaletteId, CardPaletteOption>(
+  CARD_PALETTES.map((p) => [p.id, p])
+);
 
 export function normalizeCardTemplate(raw?: string | null): CardTemplateId {
   if (raw && VALID_TEMPLATE_IDS.has(raw)) {
@@ -351,9 +503,14 @@ export function normalizeCardPalette(raw?: string | null): CardPaletteId {
   return "acorn-warm";
 }
 
+export function getCardTemplate(id?: string | null): CardTemplateOption {
+  const normalized = normalizeCardTemplate(id);
+  return CARD_TEMPLATE_MAP.get(normalized) ?? CARD_TEMPLATES[0];
+}
+
 export function getCardPalette(id?: string | null): CardPaletteOption {
   const normalized = normalizeCardPalette(id);
-  return CARD_PALETTES.find((p) => p.id === normalized) ?? CARD_PALETTES[0];
+  return CARD_PALETTE_MAP.get(normalized) ?? CARD_PALETTES[0];
 }
 
 export function normalizeCardDesign(

@@ -4,9 +4,18 @@ import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Sparkles } from "lucide-react";
 import { DEFAULT_WATERMARK_TEXT } from "@/lib/theme/tokens";
+import type { CardDesignConfig } from "@/lib/theme/cardTemplates";
 import { LEARNING_PROFILES, type LearningProfileId } from "@/lib/vocab/learningProfiles";
 
-export function CreateProjectForm({ initialProfile = "preschool" }: { initialProfile?: LearningProfileId }) {
+export function CreateProjectForm({
+  initialProfile = "preschool",
+  initialCardDesign,
+  selectedCandidateName,
+}: {
+  initialProfile?: LearningProfileId;
+  initialCardDesign?: CardDesignConfig;
+  selectedCandidateName?: string;
+}) {
   const router = useRouter();
   const formId = useId();
   const [open, setOpen] = useState(false);
@@ -23,10 +32,20 @@ export function CreateProjectForm({ initialProfile = "preschool" }: { initialPro
     setSubmitting(true);
     setError(null);
     try {
+      const payload: Record<string, unknown> = {
+        title,
+        topic,
+        accent,
+        watermarkText,
+        learningProfile,
+      };
+      if (initialCardDesign && learningProfile === initialProfile) {
+        payload.cardDesign = initialCardDesign;
+      }
       const res = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, topic, accent, watermarkText, learningProfile }),
+        body: JSON.stringify(payload),
       });
       const data = (await res.json()) as {
         project?: { id: string };
@@ -48,11 +67,14 @@ export function CreateProjectForm({ initialProfile = "preschool" }: { initialPro
     return (
       <button
         type="button"
-        onClick={() => { setLearningProfile(initialProfile); setOpen(true); }}
-        className="inline-flex items-center gap-2 rounded-xl bg-acorn-brown px-4 py-2.5 text-sm font-semibold text-cream-paper shadow-sm transition-colors hover:bg-acorn-brown-light"
+        onClick={() => {
+          setLearningProfile(initialProfile);
+          setOpen(true);
+        }}
+        className="studio-primary inline-flex items-center gap-2"
       >
         <Plus className="h-4 w-4" />
-        新建词卡项目
+        新建自定义词卡项目
       </button>
     );
   }
@@ -60,17 +82,22 @@ export function CreateProjectForm({ initialProfile = "preschool" }: { initialPro
   return (
     <form
       onSubmit={handleSubmit}
-      className="w-full rounded-2xl border border-cream-border bg-cream-paper p-5 shadow-sm"
+      className="w-full rounded-2xl border border-cream-border bg-cream-card p-5 shadow-sm"
     >
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2 font-bold text-acorn-brown">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-bold text-ink-brown">
           <Sparkles className="h-4 w-4 text-coral-red" />
           创建自己的英语词卡
+          {selectedCandidateName && learningProfile === initialProfile && (
+            <span className="rounded-full bg-forest-green-soft px-2.5 py-0.5 text-[11px] font-semibold text-forest-green">
+              初始外观：{selectedCandidateName}
+            </span>
+          )}
         </h3>
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="text-xs text-misty-gray hover:text-ink-brown"
+          className="text-xs font-medium text-misty-gray hover:text-ink-brown"
         >
           取消
         </button>
@@ -78,7 +105,7 @@ export function CreateProjectForm({ initialProfile = "preschool" }: { initialPro
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor={`${formId}-title`} className="block text-sm font-semibold text-ink-brown">
+          <label htmlFor={`${formId}-title`} className="block text-xs font-semibold text-ink-brown">
             项目名称
           </label>
           <input
@@ -89,11 +116,11 @@ export function CreateProjectForm({ initialProfile = "preschool" }: { initialPro
             placeholder="例如：我的旅行词库"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-cream-border bg-cream-card px-3 py-2 text-sm text-ink-brown outline-none focus:border-acorn-brown"
+            className="mt-1.5 w-full rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2.5 text-sm text-ink-brown outline-none transition-colors focus:border-forest-green"
           />
         </div>
         <div>
-          <label htmlFor={`${formId}-topic`} className="block text-sm font-semibold text-ink-brown">
+          <label htmlFor={`${formId}-topic`} className="block text-xs font-semibold text-ink-brown">
             学习主题（用于生成词表）
           </label>
           <input
@@ -104,21 +131,34 @@ export function CreateProjectForm({ initialProfile = "preschool" }: { initialPro
             placeholder="例如：Travel 旅行 / Fruits 水果"
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-cream-border bg-cream-card px-3 py-2 text-sm text-ink-brown outline-none focus:border-acorn-brown"
+            className="mt-1.5 w-full rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2.5 text-sm text-ink-brown outline-none transition-colors focus:border-forest-green"
           />
         </div>
         <div className="sm:col-span-2">
-          <label htmlFor={`${formId}-profile`} className="block text-sm font-semibold text-ink-brown">学习场景</label>
-          <select id={`${formId}-profile`} value={learningProfile} onChange={(event) => setLearningProfile(event.target.value as LearningProfileId)} className="mt-1 w-full rounded-xl border border-cream-border bg-cream-card px-3 py-2.5 text-sm text-ink-brown">
-            {LEARNING_PROFILES.map((profile) => <option key={profile.id} value={profile.id}>{profile.name} · {profile.ageRange}</option>)}
+          <label htmlFor={`${formId}-profile`} className="block text-xs font-semibold text-ink-brown">
+            学习场景
+          </label>
+          <select
+            id={`${formId}-profile`}
+            value={learningProfile}
+            onChange={(event) => setLearningProfile(event.target.value as LearningProfileId)}
+            className="mt-1.5 w-full rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2.5 text-sm text-ink-brown"
+          >
+            {LEARNING_PROFILES.map((profile) => (
+              <option key={profile.id} value={profile.id}>
+                {profile.name} · {profile.ageRange}
+              </option>
+            ))}
           </select>
-          <p className="mt-2 text-sm text-misty-gray">词汇难度、例句语气和初始卡面随场景调整。年龄仅作参考，按自己的需求选择。</p>
+          <p className="mt-1.5 text-xs text-misty-gray">
+            词汇难度、例句语气和初始卡面随场景调整，进入工作台后随时可切换 10+ 适龄候选方案。
+          </p>
         </div>
         <fieldset>
-          <legend className="block text-sm font-semibold text-ink-brown">
+          <legend className="block text-xs font-semibold text-ink-brown">
             默认口音 (IPA)
           </legend>
-          <div className="mt-1 flex gap-2">
+          <div className="mt-1.5 flex gap-2">
             {(["US", "UK"] as const).map((opt) => (
               <button
                 key={opt}
@@ -127,8 +167,8 @@ export function CreateProjectForm({ initialProfile = "preschool" }: { initialPro
                 onClick={() => setAccent(opt)}
                 className={`flex-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
                   accent === opt
-                    ? "border-acorn-brown bg-acorn-brown text-cream-paper"
-                    : "border-cream-border bg-cream-card text-ink-brown hover:bg-cream-border/40"
+                    ? "border-forest-green bg-forest-green text-white"
+                    : "border-cream-border bg-cream-paper text-ink-brown hover:border-forest-green/40"
                 }`}
               >
                 {opt === "US" ? "美式音标 (US)" : "英式音标 (UK)"}
@@ -137,7 +177,7 @@ export function CreateProjectForm({ initialProfile = "preschool" }: { initialPro
           </div>
         </fieldset>
         <div>
-          <label htmlFor={`${formId}-watermark`} className="block text-sm font-semibold text-ink-brown">
+          <label htmlFor={`${formId}-watermark`} className="block text-xs font-semibold text-ink-brown">
             词卡品牌水印
           </label>
           <input
@@ -145,29 +185,29 @@ export function CreateProjectForm({ initialProfile = "preschool" }: { initialPro
             type="text"
             value={watermarkText}
             onChange={(e) => setWatermarkText(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-cream-border bg-cream-card px-3 py-2 text-sm text-ink-brown outline-none focus:border-acorn-brown"
+            className="mt-1.5 w-full rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2.5 text-sm text-ink-brown outline-none transition-colors focus:border-forest-green"
           />
         </div>
       </div>
 
       {error && (
-        <p role="alert" className="mt-3 rounded-lg bg-coral-red-soft px-3 py-2 text-sm text-coral-red">
+        <p role="alert" className="mt-3 rounded-xl bg-coral-red-soft px-3.5 py-2 text-xs font-medium text-coral-red">
           {error}
         </p>
       )}
 
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-5 flex justify-end gap-2">
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="rounded-xl border border-cream-border px-4 py-2 text-xs font-medium text-ink-brown hover:bg-cream-border/40"
+          className="rounded-xl border border-cream-border px-4 py-2 text-xs font-semibold text-ink-brown hover:bg-cream-paper"
         >
           取消
         </button>
         <button
           type="submit"
           disabled={submitting}
-          className="rounded-xl bg-acorn-brown px-5 py-2 text-xs font-semibold text-cream-paper transition-colors hover:bg-acorn-brown-light disabled:opacity-60"
+          className="rounded-xl bg-forest-green px-5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#183425] disabled:opacity-60"
         >
           {submitting ? "创建中..." : "创建并进入工作台"}
         </button>

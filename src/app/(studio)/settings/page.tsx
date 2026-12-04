@@ -16,8 +16,11 @@ export default async function SettingsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-acorn-brown">模型与画风设置</h1>
-        <p className="mt-1 text-sm text-misty-gray">
+        <p className="studio-eyebrow">STUDIO PREFERENCES</p>
+        <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-ink-brown sm:text-3xl">
+          模型与画风设置
+        </h1>
+        <p className="mt-1.5 text-sm text-misty-gray">
           管理本地 AI Provider 配置、默认水印与绘本画风预设。所有配置仅保存在本地 SQLite，无需云端服务器。
         </p>
       </div>

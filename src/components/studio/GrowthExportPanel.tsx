@@ -120,25 +120,25 @@ export function GrowthExportPanel({
   return (
     <div className="space-y-6">
       {/* Hero 1-Click Full Bundle CTA */}
-      <div className="rounded-3xl border-2 border-coral-red/30 bg-gradient-to-br from-[#FFF8EE] via-[#FFFDF9] to-[#F4F9F2] p-6 shadow-sm">
+      <div className="studio-hero rounded-3xl border border-cream-border p-6 sm:p-7">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-coral-red-soft px-3 py-0.5 text-xs font-bold text-coral-red">
-              <Sparkles className="h-3.5 w-3.5" />
-              学习、打印与分享
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-forest-green/15 bg-forest-green-soft px-3 py-1 text-xs font-bold text-forest-green">
+              <Sparkles className="h-3.5 w-3.5 text-coral-red" />
+              学习、打印与分享 · 内容哈希缓存极速复用
             </span>
-            <h3 className="mt-2 text-lg font-extrabold text-acorn-brown">
+            <h3 className="mt-2.5 text-xl font-bold tracking-tight text-ink-brown">
               把词卡带到屏幕之外
             </h3>
             <p className="mt-1 text-xs text-misty-gray">
-              图片、封面、A4 词卡、练习纸与分享文案，按需导出或打包保存。
+              1242px 社媒图、主题封面、A4 单双面闪卡、描红练习纸与分享文案，按需导出或一键打包。
             </p>
           </div>
           <button
             type="button"
             disabled={exportingKey !== null}
             onClick={() => runExport("bundle_zip")}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-coral-red px-6 py-3.5 text-sm font-bold text-white shadow-md transition-all hover:opacity-95 active:scale-[0.99] disabled:opacity-60"
+            className="studio-primary inline-flex shrink-0 items-center justify-center gap-2 px-6 py-3.5 text-sm font-bold disabled:opacity-60"
           >
             {exportingKey === "bundle_zip" ? (
               <Loader2 className="h-4 w-4 animate-spin" />

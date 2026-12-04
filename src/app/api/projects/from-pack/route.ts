@@ -7,11 +7,28 @@ import { getProfileCardDesign } from "@/lib/vocab/learningProfiles";
 import { getStarterPackById } from "@/lib/vocab/starterPacks";
 import { heuristicPhonicsSplit } from "@/lib/phonics/schema";
 import { verifyVocabEntry } from "@/lib/dict/ipaLookup";
-import { normalizeCardTemplate } from "@/lib/theme/cardTemplates";
+import {
+  CARD_PALETTE_IDS,
+  CARD_TEMPLATE_IDS,
+  normalizeCardTemplate,
+} from "@/lib/theme/cardTemplates";
+
+const InitialCardDesignSchema = z.object({
+  template: z.enum(CARD_TEMPLATE_IDS).optional(),
+  palette: z.enum(CARD_PALETTE_IDS).optional(),
+  showSoundCues: z.boolean().optional(),
+  showLetterStamp: z.boolean().optional(),
+  showIpa: z.boolean().optional(),
+  showMeaning: z.boolean().optional(),
+  showExample: z.boolean().optional(),
+  showWatermark: z.boolean().optional(),
+  fontScale: z.enum(["compact", "standard", "large"]).optional(),
+});
 
 const FromPackSchema = z.object({
   packId: z.string().trim().min(1),
   accent: z.enum(["US", "UK"]).optional(),
+  cardDesign: InitialCardDesignSchema.optional(),
 });
 
 export async function POST(request: Request) {
@@ -54,6 +71,10 @@ export async function POST(request: Request) {
       })
     );
 
+    const resolvedTemplate = normalizeCardTemplate(
+      parsed.data.cardDesign?.template ?? pack.recommendedTemplate
+    );
+
     const project = await prisma.project.create({
       data: {
         title: pack.title,
@@ -61,7 +82,7 @@ export async function POST(request: Request) {
         learningProfile: pack.profileId,
         slug,
         accent: parsed.data.accent ?? settings.defaultAccent,
-        cardTemplate: normalizeCardTemplate(pack.recommendedTemplate),
+        cardTemplate: resolvedTemplate,
         watermarkText: settings.defaultWatermark,
         stylePresetId: defaultPreset.id,
         cards: {
@@ -88,10 +109,15 @@ export async function POST(request: Request) {
       },
     });
 
-    await saveProjectDesignConfig(project.id, {
-      ...getProfileCardDesign(pack.profileId),
-      template: normalizeCardTemplate(pack.recommendedTemplate),
-    }, project.cardTemplate);
+    await saveProjectDesignConfig(
+      project.id,
+      {
+        ...getProfileCardDesign(pack.profileId),
+        template: normalizeCardTemplate(pack.recommendedTemplate),
+        ...parsed.data.cardDesign,
+      },
+      project.cardTemplate
+    );
     return NextResponse.json(
       {
         project,

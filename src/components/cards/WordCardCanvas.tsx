@@ -51,6 +51,22 @@ function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const HIGHLIGHT_REGEX_CACHE = new Map<string, RegExp>();
+
+function getHighlightRegex(cleanWord: string): RegExp {
+  const key = cleanWord.toLowerCase();
+  let regex = HIGHLIGHT_REGEX_CACHE.get(key);
+  if (!regex) {
+    regex = new RegExp(`(\\b${escapeRegExp(cleanWord)}(?:s|es)?\\b)`, "gi");
+    if (HIGHLIGHT_REGEX_CACHE.size > 512) {
+      HIGHLIGHT_REGEX_CACHE.clear();
+    }
+    HIGHLIGHT_REGEX_CACHE.set(key, regex);
+  }
+  regex.lastIndex = 0;
+  return regex;
+}
+
 function renderHighlightedExample(
   sentence: string,
   targetWord: string,
@@ -60,8 +76,7 @@ function renderHighlightedExample(
   const clean = targetWord.trim();
   if (!clean) return sentence;
 
-  const regex = new RegExp(`(\\b${escapeRegExp(clean)}(?:s|es)?\\b)`, "gi");
-  const parts = sentence.split(regex);
+  const parts = sentence.split(getHighlightRegex(clean));
   if (parts.length === 1) return sentence;
 
   return parts.map((part, idx) => {
@@ -83,7 +98,7 @@ function renderHighlightedExample(
   });
 }
 
-export function WordCardCanvas({
+export const WordCardCanvas = React.memo(function WordCardCanvas({
   card,
   topic,
   accent,
@@ -181,6 +196,8 @@ export function WordCardCanvas({
                 <img
                   src={card.imageUrl}
                   alt={card.word}
+                  loading={variant === "preview" ? "lazy" : undefined}
+                  decoding={variant === "preview" ? "async" : undefined}
                   className="max-h-full max-w-full object-contain"
                   style={imgMaskStyle}
                 />
@@ -289,6 +306,8 @@ export function WordCardCanvas({
                 <img
                   src={card.imageUrl}
                   alt={card.word}
+                  loading={variant === "preview" ? "lazy" : undefined}
+                  decoding={variant === "preview" ? "async" : undefined}
                   className="max-h-full max-w-[92%] object-contain"
                   style={imgMaskStyle}
                 />
@@ -496,13 +515,13 @@ export function WordCardCanvas({
           <AcornEmblem
             watermarkText={watermarkText}
             compact={!isXhs}
-            tone={tpl === "botanical" ? "forest" : "warm"}
+            tone={tpl === "botanical" || tpl === "chalkboard-class" ? "forest" : "warm"}
           />
         </footer>
       )}
     </article>
   );
-}
+});
 
 function IllustrationPlaceholder({
   word,
