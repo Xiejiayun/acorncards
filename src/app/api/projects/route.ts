@@ -4,6 +4,19 @@ import { ensureDefaultStylePreset, prisma } from "@/lib/db/prisma";
 import { slugify } from "@/lib/paths";
 import { getAppSettings, saveProjectDesignConfig } from "@/lib/ai/settings";
 import { getLearningProfile, getProfileCardDesign, LEARNING_PROFILE_IDS } from "@/lib/vocab/learningProfiles";
+import { CARD_PALETTE_IDS, CARD_TEMPLATE_IDS } from "@/lib/theme/cardTemplates";
+
+const InitialCardDesignSchema = z.object({
+  template: z.enum(CARD_TEMPLATE_IDS).optional(),
+  palette: z.enum(CARD_PALETTE_IDS).optional(),
+  showSoundCues: z.boolean().optional(),
+  showLetterStamp: z.boolean().optional(),
+  showIpa: z.boolean().optional(),
+  showMeaning: z.boolean().optional(),
+  showExample: z.boolean().optional(),
+  showWatermark: z.boolean().optional(),
+  fontScale: z.enum(["compact", "standard", "large"]).optional(),
+});
 
 const CreateProjectSchema = z.object({
   title: z.string().trim().min(1, "请输入项目标题"),
@@ -12,6 +25,7 @@ const CreateProjectSchema = z.object({
   accent: z.enum(["US", "UK"]).optional(),
   watermarkText: z.string().trim().optional(),
   stylePresetId: z.string().trim().optional(),
+  cardDesign: InitialCardDesignSchema.optional(),
 });
 
 export async function GET() {
@@ -53,12 +67,17 @@ export async function POST(request: Request) {
       slug = `${baseSlug}-${suffix++}`;
     }
 
+    const baseDesign = getProfileCardDesign(parsed.data.learningProfile);
+    const mergedDesign = { ...baseDesign, ...parsed.data.cardDesign };
+    const effectiveTemplate =
+      mergedDesign.template ?? getLearningProfile(parsed.data.learningProfile).template;
+
     const project = await prisma.project.create({
       data: {
         title: parsed.data.title,
         topic: parsed.data.topic,
         learningProfile: parsed.data.learningProfile,
-        cardTemplate: getLearningProfile(parsed.data.learningProfile).template,
+        cardTemplate: effectiveTemplate,
         slug,
         accent: parsed.data.accent ?? settings.defaultAccent,
         watermarkText:
@@ -71,7 +90,7 @@ export async function POST(request: Request) {
       },
     });
 
-    await saveProjectDesignConfig(project.id, getProfileCardDesign(project.learningProfile), project.cardTemplate);
+    await saveProjectDesignConfig(project.id, mergedDesign, project.cardTemplate);
     return NextResponse.json({ project }, { status: 201 });
   } catch (error) {
     console.error("POST /api/projects error:", error);

@@ -140,6 +140,9 @@ export function lookupIpa(word: string): IpaLookupResult {
   const cacheKey = trimmed.toLowerCase();
   const cached = resultCache.get(cacheKey);
   if (cached) {
+    // True LRU touch: refresh entry recency in O(1).
+    resultCache.delete(cacheKey);
+    resultCache.set(cacheKey, cached);
     return cached;
   }
 
@@ -174,7 +177,10 @@ export function lookupIpa(word: string): IpaLookupResult {
   };
 
   if (resultCache.size >= MAX_CACHE_ENTRIES) {
-    resultCache.clear();
+    const oldestKey = resultCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      resultCache.delete(oldestKey);
+    }
   }
   resultCache.set(cacheKey, result);
   return result;

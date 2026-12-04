@@ -25,17 +25,17 @@
 }
 
 @theme {
-  --color-cream-paper: #F7F8F2;
+  --color-cream-paper: #F5F4EE;
   --color-cream-card: #FFFEFA;
-  --color-cream-border: #DFE3D8;
-  --color-acorn-brown: #6B4E3D;
-  --color-acorn-brown-light: #8B6B56;
-  --color-forest-green: #385B43;
-  --color-forest-green-soft: #EAF2E8;
-  --color-coral-red: #B74332;
-  --color-coral-red-soft: #FBECE9;
-  --color-ink-brown: #3E352F;
-  --color-misty-gray: #62685F;
+  --color-cream-border: #E2DED2;
+  --color-acorn-brown: #5A3E2E;
+  --color-acorn-brown-light: #7B5B47;
+  --color-forest-green: #224432;
+  --color-forest-green-soft: #E8F0E7;
+  --color-coral-red: #C44D34;
+  --color-coral-red-soft: #FBECE8;
+  --color-ink-brown: #231F1D;
+  --color-misty-gray: #5F5D56;
 
   --font-phonics: "AcornQuicksand", "Quicksand", "Fredoka", "Nunito", sans-serif;
   --font-ipa: "AcornIPA", "Charis SIL", "Noto Sans", "Segoe UI", sans-serif;
@@ -46,11 +46,20 @@
   color-scheme: light;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background-color: var(--color-cream-paper);
+  background-image:
+    radial-gradient(ellipse 75% 45% at 10% -5%, rgba(226, 236, 222, 0.7), transparent 60%),
+    radial-gradient(ellipse 65% 40% at 92% 4%, rgba(246, 232, 214, 0.55), transparent 58%);
+  background-attachment: fixed;
   color: var(--color-ink-brown);
   font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 .font-phonics {
@@ -66,36 +75,93 @@ body {
 }
 
 :focus-visible {
-  outline: 3px solid #477451;
-  outline-offset: 4px;
+  outline: 2.5px solid #224432;
+  outline-offset: 3px;
 }
 
-button:not(:disabled), select { cursor: pointer; }
-button:disabled { cursor: not-allowed; }
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
 
 .studio-hero {
-  background: radial-gradient(ellipse at 90% 30%, #e8eedc 0, transparent 55%), #f0f3e8;
+  background:
+    radial-gradient(ellipse 65% 75% at 88% 22%, rgba(215, 231, 212, 0.75) 0%, transparent 62%),
+    radial-gradient(ellipse 55% 60% at 12% 88%, rgba(245, 228, 206, 0.65) 0%, transparent 58%),
+    linear-gradient(155deg, #FAF9F4 0%, #EFEFE6 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 24px 60px -32px rgba(34, 68, 50, 0.2);
 }
+
+.studio-surface {
+  background: rgba(255, 254, 250, 0.92);
+  border: 1px solid var(--color-cream-border);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    0 12px 30px -20px rgba(35, 31, 29, 0.14);
+}
+
 .studio-primary {
   min-height: 46px;
-  border-radius: 12px;
-  padding: 12px 20px;
+  border-radius: 14px;
+  padding: 12px 22px;
   background: var(--color-forest-green);
   color: #fff;
   font-size: 14px;
   font-weight: 600;
+  box-shadow: 0 10px 22px -12px rgba(34, 68, 50, 0.65);
+  transition: transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
 }
-.studio-primary:hover { background: #294c34; }
-.studio-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .16em; color: var(--color-forest-green); }
-.studio-shell[data-reading-size="large"] { font-size: 18px; }
-.studio-shell[data-reading-size="large"] :is(.text-xs, .text-sm, .text-base) { font-size: 1.05rem; line-height: 1.7; }
-.studio-shell[data-reading-size="large"] :is(button, input, select) { min-height: 44px; }
+
+.studio-primary:hover {
+  background: #183425;
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px -14px rgba(34, 68, 50, 0.72);
+}
+
+.studio-primary:active {
+  transform: translateY(0);
+}
+
+.studio-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-forest-green);
+}
+
+/* Skips layout & paint for off-screen cards in dense candidate/comparison walls. */
+.cv-card-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 280px 410px;
+}
+
+.studio-shell[data-reading-size="large"] {
+  font-size: 18px;
+}
+
+.studio-shell[data-reading-size="large"] :is(.text-xs, .text-sm, .text-base) {
+  font-size: 1.05rem;
+  line-height: 1.7;
+}
+
+.studio-shell[data-reading-size="large"] :is(button, input, select) {
+  min-height: 44px;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: .01ms !important;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
+    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }

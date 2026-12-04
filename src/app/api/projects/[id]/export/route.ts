@@ -81,6 +81,7 @@ export async function POST(
           projectId: id,
           baseUrl: origin,
           designQuery,
+          force: parsed.data.force,
         });
         break;
       case "worksheet_pdf":
@@ -88,6 +89,7 @@ export async function POST(
           projectId: id,
           baseUrl: origin,
           designQuery,
+          force: parsed.data.force,
         });
         break;
       case "bundle_zip":

@@ -91,11 +91,12 @@ export const LEARNING_PROFILES: readonly LearningProfile[] = [
   },
 ] as const;
 
+const PROFILE_BY_ID = new Map<string, LearningProfile>(
+  LEARNING_PROFILES.map((profile) => [profile.id, profile])
+);
+
 export function getLearningProfile(id?: string | null): LearningProfile {
-  return (
-    LEARNING_PROFILES.find((profile) => profile.id === id) ??
-    LEARNING_PROFILES[0]
-  );
+  return (id ? PROFILE_BY_ID.get(id) : undefined) ?? LEARNING_PROFILES[0];
 }
 
 export function getProfileCardDesign(

@@ -5,36 +5,14 @@ import {
   getProjectDesignConfig,
   saveProjectDesignConfig,
 } from "@/lib/ai/settings";
+import {
+  CARD_PALETTE_IDS,
+  CARD_TEMPLATE_IDS,
+} from "@/lib/theme/cardTemplates";
 
 const CardDesignSchema = z.object({
-  template: z
-    .enum([
-      "storybook",
-      "botanical",
-      "meadow",
-      "montessori",
-      "kawaii-pastel",
-      "vintage-ticket",
-      "rainbow-phonics",
-      "ocean-explorer",
-      "editorial",
-      "study-notes",
-      "travel-notes",
-      "high-contrast",
-    ])
-    .optional(),
-  palette: z
-    .enum([
-      "acorn-warm",
-      "matcha-forest",
-      "strawberry-milk",
-      "honey-butter",
-      "sky-cloud",
-      "lavender-dream",
-      "midnight-ink",
-      "graphite",
-    ])
-    .optional(),
+  template: z.enum(CARD_TEMPLATE_IDS).optional(),
+  palette: z.enum(CARD_PALETTE_IDS).optional(),
   showSoundCues: z.boolean().optional(),
   showLetterStamp: z.boolean().optional(),
   showIpa: z.boolean().optional(),

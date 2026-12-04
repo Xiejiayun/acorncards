@@ -236,38 +236,38 @@ export function KidsPlayArena({
   return (
     <div className="space-y-6">
       {/* Top Play Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-cream-border bg-cream-card px-5 py-4 shadow-sm">
+      <div className="studio-surface flex flex-wrap items-center justify-between gap-3 rounded-3xl px-5 py-4">
         <div className="flex items-center gap-3">
           <Link
             href={`/projects/${projectId}`}
-            className="inline-flex items-center gap-1 rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 text-xs font-semibold text-acorn-brown hover:bg-cream-border/50"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3.5 py-1.5 text-xs font-semibold text-ink-brown transition-colors hover:border-forest-green/40 hover:text-forest-green"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             返回编辑
           </Link>
           <div>
-            <h1 className="text-base font-extrabold text-acorn-brown">
+            <h1 className="text-base font-bold text-ink-brown sm:text-lg">
               {title} · 学习空间
             </h1>
             <p className="text-xs text-misty-gray">
-              专注复习、翻卡跟读或听音练习，按自己的节奏积累。
+              专注复习、翻卡跟读或听音闯关，按自己的节奏积累。
             </p>
           </div>
         </div>
 
         <div className="inline-flex flex-wrap gap-1 rounded-2xl border border-cream-border bg-cream-paper p-1" role="group" aria-label="学习模式">
           <button type="button" aria-pressed={mode === "review"} onClick={() => switchMode("review")}
-            className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-bold ${mode === "review" ? "bg-acorn-brown text-white" : "text-ink-brown hover:bg-cream-border/40"}`}>
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all sm:text-sm ${mode === "review" ? "bg-forest-green text-white shadow-xs" : "text-ink-brown hover:bg-cream-card"}`}>
             <BookOpen className="h-4 w-4" />专注复习
           </button>
           <button
             type="button"
             aria-pressed={mode === "flashcard"}
             onClick={() => switchMode("flashcard")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
               mode === "flashcard"
-                ? "bg-acorn-brown text-cream-paper shadow-xs"
-                : "text-ink-brown hover:bg-cream-border/40"
+                ? "bg-forest-green text-white shadow-xs"
+                : "text-ink-brown hover:bg-cream-card"
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
@@ -277,10 +277,10 @@ export function KidsPlayArena({
             type="button"
             aria-pressed={mode === "quiz"}
             onClick={startQuiz}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors ${
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
               mode === "quiz"
                 ? "bg-coral-red text-white shadow-xs"
-                : "text-ink-brown hover:bg-cream-border/40"
+                : "text-ink-brown hover:bg-cream-card"
             }`}
           >
             <Gamepad2 className="h-3.5 w-3.5" />
