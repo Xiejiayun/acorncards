@@ -3,6 +3,9 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import {
   exportProjectA4Pdf,
+  exportProjectCoverAndTail,
+  exportProjectFullBundleZip,
+  exportProjectWorksheetPdf,
   exportProjectXhsPngs,
 } from "@/lib/export/playwrightExporter";
 import { getProjectDesignConfig } from "@/lib/ai/settings";
@@ -12,7 +15,13 @@ import {
 } from "@/lib/theme/cardTemplates";
 
 const ExportRequestSchema = z.object({
-  format: z.enum(["xhs_png", "a4_pdf"]),
+  format: z.enum([
+    "xhs_png",
+    "a4_pdf",
+    "cover_png",
+    "worksheet_pdf",
+    "bundle_zip",
+  ]),
   pdfMode: z.enum(["single", "duplex"]).default("single"),
   template: z.string().optional(),
   design: z.record(z.unknown()).optional(),
@@ -56,23 +65,51 @@ export async function POST(
     });
     const designQuery = designConfigToQueryString(effectiveDesign);
 
-    const result =
-      parsed.data.format === "xhs_png"
-        ? await exportProjectXhsPngs({
-            projectId: id,
-            baseUrl: origin,
-            template: effectiveDesign.template,
-            designQuery,
-            force: parsed.data.force,
-          })
-        : await exportProjectA4Pdf({
-            projectId: id,
-            baseUrl: origin,
-            mode: parsed.data.pdfMode,
-            template: effectiveDesign.template,
-            designQuery,
-            force: parsed.data.force,
-          });
+    let result;
+    switch (parsed.data.format) {
+      case "xhs_png":
+        result = await exportProjectXhsPngs({
+          projectId: id,
+          baseUrl: origin,
+          template: effectiveDesign.template,
+          designQuery,
+          force: parsed.data.force,
+        });
+        break;
+      case "cover_png":
+        result = await exportProjectCoverAndTail({
+          projectId: id,
+          baseUrl: origin,
+          designQuery,
+        });
+        break;
+      case "worksheet_pdf":
+        result = await exportProjectWorksheetPdf({
+          projectId: id,
+          baseUrl: origin,
+          designQuery,
+        });
+        break;
+      case "bundle_zip":
+        result = await exportProjectFullBundleZip({
+          projectId: id,
+          baseUrl: origin,
+          template: effectiveDesign.template,
+          designQuery,
+        });
+        break;
+      case "a4_pdf":
+      default:
+        result = await exportProjectA4Pdf({
+          projectId: id,
+          baseUrl: origin,
+          mode: parsed.data.pdfMode,
+          template: effectiveDesign.template,
+          designQuery,
+          force: parsed.data.force,
+        });
+        break;
+    }
 
     return NextResponse.json({ result });
   } catch (error) {

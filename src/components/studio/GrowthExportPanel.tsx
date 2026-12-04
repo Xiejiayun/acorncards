@@ -1,0 +1,392 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  Archive,
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  ImageIcon,
+  Loader2,
+  PenTool,
+  Sparkles,
+} from "lucide-react";
+import {
+  CoverCardCanvas,
+  TailCardCanvas,
+  type CoverPreviewCard,
+} from "@/components/cards/CoverCardCanvas";
+import { generateXhsCopywriting } from "@/lib/export/copywriter";
+import type { ExportResult } from "@/lib/export/playwrightExporter";
+import {
+  designConfigToQueryString,
+  type CardDesignConfig,
+} from "@/lib/theme/cardTemplates";
+
+export interface GrowthExportPanelProps {
+  projectId: string;
+  title: string;
+  topic: string;
+  accent: "US" | "UK";
+  watermarkText: string;
+  design: CardDesignConfig;
+  cards: Array<
+    CoverPreviewCard & {
+      phoneticUS: string;
+      phoneticUK: string;
+      exampleEn: string;
+      exampleZh: string;
+    }
+  >;
+}
+
+export function GrowthExportPanel({
+  projectId,
+  title,
+  topic,
+  accent,
+  watermarkText,
+  design,
+  cards,
+}: GrowthExportPanelProps) {
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const [lastResult, setLastResult] = useState<ExportResult | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const queryString = designConfigToQueryString(design);
+
+  const copywriting = useMemo(
+    () =>
+      generateXhsCopywriting({
+        title,
+        topic,
+        accent,
+        watermarkText,
+        cards,
+      }),
+    [title, topic, accent, watermarkText, cards]
+  );
+
+  async function runExport(
+    format: "xhs_png" | "a4_pdf" | "cover_png" | "worksheet_pdf" | "bundle_zip",
+    pdfMode: "single" | "duplex" = "single"
+  ) {
+    const key = format === "a4_pdf" ? `a4_pdf_${pdfMode}` : format;
+    setExportingKey(key);
+    setErrorText(null);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          format,
+          pdfMode,
+          template: design.template,
+          design,
+        }),
+      });
+      const data = (await res.json()) as {
+        result?: ExportResult;
+        error?: string;
+      };
+      if (!res.ok || !data.result) {
+        throw new Error(data.error || "导出失败");
+      }
+      setLastResult(data.result);
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : "导出失败");
+    } finally {
+      setExportingKey(null);
+    }
+  }
+
+  async function copyToClipboard(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1800);
+    } catch {
+      // ignore
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Hero 1-Click Full Bundle CTA */}
+      <div className="rounded-3xl border-2 border-coral-red/30 bg-gradient-to-br from-[#FFF8EE] via-[#FFFDF9] to-[#F4F9F2] p-6 shadow-sm">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-coral-red-soft px-3 py-0.5 text-xs font-bold text-coral-red">
+              <Sparkles className="h-3.5 w-3.5" />
+              一鱼五吃 · 完整变现资料包
+            </span>
+            <h3 className="mt-2 text-lg font-extrabold text-acorn-brown">
+              一键打包全部小红书图文 + 封面尾页 + A4 闪卡 + 描红练习纸 + 爆款文案
+            </h3>
+            <p className="mt-1 text-xs text-misty-gray">
+              搭载暖启动 Chromium 引擎与内容指纹缓存，重复导出可实现毫秒级极速返回。
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={exportingKey !== null}
+            onClick={() => runExport("bundle_zip")}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-2xl bg-coral-red px-6 py-3.5 text-sm font-bold text-white shadow-md transition-all hover:opacity-95 active:scale-[0.99] disabled:opacity-60"
+          >
+            {exportingKey === "bundle_zip" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Archive className="h-4 w-4" />
+            )}
+            {exportingKey === "bundle_zip"
+              ? "正在极速渲染并打包 ZIP..."
+              : "一键导出完整资料包 (.zip)"}
+          </button>
+        </div>
+
+        {/* Granular Export Buttons */}
+        <div className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+          <button
+            type="button"
+            disabled={exportingKey !== null}
+            onClick={() => runExport("xhs_png")}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-cream-border bg-white px-3 py-2.5 text-xs font-semibold text-acorn-brown transition-colors hover:border-acorn-brown disabled:opacity-50"
+          >
+            {exportingKey === "xhs_png" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ImageIcon className="h-3.5 w-3.5 text-coral-red" />
+            )}
+            小红书 3:4 PNG ({cards.length}张)
+          </button>
+
+          <button
+            type="button"
+            disabled={exportingKey !== null}
+            onClick={() => runExport("cover_png")}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-cream-border bg-white px-3 py-2.5 text-xs font-semibold text-acorn-brown transition-colors hover:border-acorn-brown disabled:opacity-50"
+          >
+            {exportingKey === "cover_png" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+            )}
+            爆款封面 + 引流尾页
+          </button>
+
+          <button
+            type="button"
+            disabled={exportingKey !== null}
+            onClick={() => runExport("a4_pdf", "single")}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-cream-border bg-white px-3 py-2.5 text-xs font-semibold text-acorn-brown transition-colors hover:border-acorn-brown disabled:opacity-50"
+          >
+            {exportingKey === "a4_pdf_single" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 text-acorn-brown" />
+            )}
+            A4 四宫格闪卡 PDF
+          </button>
+
+          <button
+            type="button"
+            disabled={exportingKey !== null}
+            onClick={() => runExport("a4_pdf", "duplex")}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-cream-border bg-white px-3 py-2.5 text-xs font-semibold text-acorn-brown transition-colors hover:border-acorn-brown disabled:opacity-50"
+          >
+            {exportingKey === "a4_pdf_duplex" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileText className="h-3.5 w-3.5 text-forest-green" />
+            )}
+            A4 正反双面闪卡 PDF
+          </button>
+
+          <button
+            type="button"
+            disabled={exportingKey !== null}
+            onClick={() => runExport("worksheet_pdf")}
+            className="flex items-center justify-center gap-1.5 rounded-xl border border-cream-border bg-white px-3 py-2.5 text-xs font-semibold text-acorn-brown transition-colors hover:border-acorn-brown disabled:opacity-50"
+          >
+            {exportingKey === "worksheet_pdf" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <PenTool className="h-3.5 w-3.5 text-forest-green" />
+            )}
+            A4 描红 & 连线练习纸
+          </button>
+        </div>
+
+        {/* Direct preview links */}
+        <div className="mt-3 flex flex-wrap items-center gap-4 text-[11px] text-misty-gray">
+          <a
+            href={`/render/cover/${projectId}?${queryString}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 hover:text-acorn-brown"
+          >
+            <ExternalLink className="h-3 w-3" />
+            预览封面与尾页
+          </a>
+          <a
+            href={`/render/pdf/${projectId}?${queryString}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 hover:text-acorn-brown"
+          >
+            <ExternalLink className="h-3 w-3" />
+            预览 A4 闪卡排版
+          </a>
+          <a
+            href={`/render/worksheet/${projectId}?${queryString}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 hover:text-acorn-brown"
+          >
+            <ExternalLink className="h-3 w-3" />
+            预览 A4 描红与连线练习纸
+          </a>
+        </div>
+
+        {errorText && (
+          <div className="mt-4 rounded-xl bg-coral-red-soft px-4 py-2.5 text-xs text-coral-red">
+            {errorText}
+          </div>
+        )}
+
+        {lastResult && (
+          <div className="mt-4 rounded-2xl border border-forest-green/35 bg-forest-green-soft/75 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-forest-green">
+              <span>
+                导出成功：{lastResult.files.length} 个文件 · 耗时{" "}
+                {lastResult.durationMs}ms
+                {lastResult.cached ? " ⚡ 缓存秒出" : ""}
+              </span>
+              <span className="font-normal text-ink-brown/70">
+                本地路径：{lastResult.outputDir}
+              </span>
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {lastResult.files.map((file) => (
+                <a
+                  key={file.relativePath}
+                  href={file.url}
+                  download={file.name}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-forest-green/30 bg-white px-3 py-1.5 text-xs font-semibold text-acorn-brown shadow-2xs hover:border-acorn-brown"
+                >
+                  <Download className="h-3.5 w-3.5 text-forest-green" />
+                  {file.name} ({Math.max(1, Math.round(file.sizeBytes / 1024))}{" "}
+                  KB)
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Live Cover + Tail Preview + Viral Xiaohongshu Copywriting */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Cover & Tail Preview (7 cols) */}
+        <div className="space-y-3 lg:col-span-7">
+          <h4 className="text-sm font-bold text-acorn-brown">
+            小红书爆款封面 & 私域引流尾页实时预览
+          </h4>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <CoverCardCanvas
+              title={title}
+              topic={topic}
+              accent={accent}
+              watermarkText={watermarkText}
+              totalCards={cards.length}
+              cards={cards}
+              design={design}
+              variant="preview"
+            />
+            <TailCardCanvas
+              title={title}
+              topic={topic}
+              watermarkText={watermarkText}
+              totalCards={cards.length}
+              design={design}
+              variant="preview"
+            />
+          </div>
+        </div>
+
+        {/* Viral Xiaohongshu Copywriting (5 cols) */}
+        <div className="space-y-3 rounded-3xl border border-cream-border bg-cream-card p-5 lg:col-span-5">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-bold text-acorn-brown">
+              小红书爆款笔记文案（一键复制）
+            </h4>
+            <button
+              type="button"
+              onClick={() =>
+                copyToClipboard("all", copywriting.fullPostText)
+              }
+              className="inline-flex items-center gap-1 rounded-xl bg-acorn-brown px-3 py-1.5 text-xs font-semibold text-cream-paper hover:bg-acorn-brown-light"
+            >
+              {copiedKey === "all" ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {copiedKey === "all" ? "已复制全文" : "复制全文"}
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold text-misty-gray">
+              3 套高点击标题候选：
+            </p>
+            {copywriting.titles.map((t, idx) => (
+              <button
+                key={t.style}
+                type="button"
+                onClick={() => copyToClipboard(`title-${idx}`, t.text)}
+                className="flex w-full items-start justify-between gap-2 rounded-xl border border-cream-border bg-cream-paper p-2.5 text-left text-xs hover:border-acorn-brown/40"
+              >
+                <div>
+                  <span className="rounded bg-coral-red-soft px-1.5 py-0.5 text-[10px] font-bold text-coral-red">
+                    {t.style}
+                  </span>
+                  <p className="mt-1 font-semibold text-ink-brown">{t.text}</p>
+                </div>
+                {copiedKey === `title-${idx}` ? (
+                  <Check className="mt-1 h-3.5 w-3.5 shrink-0 text-forest-green" />
+                ) : (
+                  <Copy className="mt-1 h-3.5 w-3.5 shrink-0 text-misty-gray" />
+                )}
+              </button>
+            ))}
+          </div>
+
+          <div>
+            <p className="text-[11px] font-semibold text-misty-gray">
+              正文与高频词清单：
+            </p>
+            <pre className="mt-1 max-h-60 overflow-y-auto whitespace-pre-wrap rounded-xl border border-cream-border bg-cream-paper p-3 font-zh text-xs leading-relaxed text-ink-brown/90">
+              {copywriting.body}
+            </pre>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {copywriting.hashtags.map((tag) => (
+              <span
+                key={tag}
+                className="rounded-full bg-forest-green-soft px-2.5 py-0.5 text-[11px] font-medium text-forest-green"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
