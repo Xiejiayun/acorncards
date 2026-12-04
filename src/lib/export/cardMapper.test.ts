@@ -8,6 +8,7 @@ import {
   CARD_TEMPLATES,
   normalizeCardTemplate,
 } from "@/lib/theme/cardTemplates";
+import { computeExportFingerprint } from "@/lib/export/playwrightExporter";
 
 describe("Card Mapper & A4 Print Grid Layout", () => {
   it("maps CardItem record with active image selection to WordCardData", () => {
@@ -82,5 +83,15 @@ describe("Card Mapper & A4 Print Grid Layout", () => {
     expect(normalizeCardTemplate("meadow")).toBe("meadow");
     expect(normalizeCardTemplate("unknown")).toBe("storybook");
     expect(normalizeCardTemplate(undefined)).toBe("storybook");
+  });
+
+  it("produces deterministic content fingerprints for export cache hits and invalidation", () => {
+    const h1 = computeExportFingerprint({ template: "storybook", words: ["cat", "dog"] });
+    const h2 = computeExportFingerprint({ template: "storybook", words: ["cat", "dog"] });
+    const h3 = computeExportFingerprint({ template: "botanical", words: ["cat", "dog"] });
+
+    expect(h1).toHaveLength(16);
+    expect(h1).toBe(h2);
+    expect(h1).not.toBe(h3);
   });
 });

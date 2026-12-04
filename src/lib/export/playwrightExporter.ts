@@ -1,32 +1,18 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import type { Page } from "playwright";
 import { prisma } from "@/lib/db/prisma";
 import { DATA_DIR, ensureDir, getProjectExportsDir } from "@/lib/paths";
 import { getAssetPublicUrl } from "@/lib/storage/assets";
+import {
+  getSharedBrowser,
+  launchHeadlessBrowser,
+} from "@/lib/export/browserPool";
 
-export async function launchHeadlessBrowser(): Promise<Browser> {
-  const candidates: Array<Parameters<typeof chromium.launch>[0]> = [
-    { headless: true },
-    { headless: true, channel: "chrome" },
-    { headless: true, channel: "msedge" },
-  ];
+export { launchHeadlessBrowser };
 
-  const errors: string[] = [];
-  for (const options of candidates) {
-    try {
-      return await chromium.launch(options);
-    } catch (err) {
-      errors.push(err instanceof Error ? err.message.split("\n")[0] : String(err));
-    }
-  }
-
-  throw new Error(
-    `无法启动 Playwright Chromium（已尝试默认内核、Chrome 与 Edge）。请运行 "npx playwright install chromium"。详情: ${errors.join(" | ")}`
-  );
-}
-
-async function waitForPageReady(page: Page): Promise<void> {
+export async function waitForPageReady(page: Page): Promise<void> {
   // Hide Next.js DevTools floating "N" badge/portals when exporting from `next dev`
   await page.addStyleTag({
     content: `
@@ -60,7 +46,7 @@ async function waitForPageReady(page: Page): Promise<void> {
   });
 }
 
-function sanitizeFilename(input: string): string {
+export function sanitizeFilename(input: string): string {
   return (
     input
       .trim()
@@ -68,6 +54,14 @@ function sanitizeFilename(input: string): string {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "") || "card"
   );
+}
+
+export function computeExportFingerprint(payload: unknown): string {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(payload))
+    .digest("hex")
+    .slice(0, 16);
 }
 
 export interface ExportedFileInfo {
@@ -79,21 +73,57 @@ export interface ExportedFileInfo {
 
 export interface ExportResult {
   jobId: string;
-  format: "xhs_png" | "a4_pdf";
+  format: "xhs_png" | "a4_pdf" | "cover_png" | "worksheet_pdf" | "bundle_zip";
   outputDir: string;
   files: ExportedFileInfo[];
+  durationMs: number;
+  cached?: boolean;
+}
+
+function tryReadCachedManifest(
+  cacheDir: string
+): ExportedFileInfo[] | null {
+  const manifestPath = path.join(cacheDir, ".manifest.json");
+  if (!fs.existsSync(manifestPath)) return null;
+  try {
+    const manifest = JSON.parse(
+      fs.readFileSync(manifestPath, "utf8")
+    ) as { files: ExportedFileInfo[] };
+    if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+      return null;
+    }
+    for (const file of manifest.files) {
+      const abs = path.join(DATA_DIR, ...file.relativePath.split("/"));
+      if (!fs.existsSync(abs)) return null;
+    }
+    return manifest.files;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedManifest(cacheDir: string, files: ExportedFileInfo[]): void {
+  fs.writeFileSync(
+    path.join(cacheDir, ".manifest.json"),
+    JSON.stringify({ files, createdAt: new Date().toISOString() }),
+    "utf8"
+  );
 }
 
 export async function exportProjectXhsPngs(params: {
   projectId: string;
   baseUrl: string;
   template?: string;
+  designQuery?: string;
+  force?: boolean;
 }): Promise<ExportResult> {
+  const startedAt = performance.now();
   const project = await prisma.project.findUnique({
     where: { id: params.projectId },
     include: {
       cards: {
         orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+        include: { images: { select: { id: true, filePath: true } } },
       },
     },
   });
@@ -105,6 +135,60 @@ export async function exportProjectXhsPngs(params: {
     throw new Error("该项目还没有词卡，请先生成或添加词条");
   }
 
+  const effectiveTemplate = params.template || project.cardTemplate;
+  const fingerprint = computeExportFingerprint({
+    v: 2,
+    format: "xhs_png",
+    topic: project.topic,
+    accent: project.accent,
+    watermarkText: project.watermarkText,
+    template: effectiveTemplate,
+    designQuery: params.designQuery ?? "",
+    cards: project.cards.map((c) => ({
+      id: c.id,
+      word: c.word,
+      phoneticUS: c.phoneticUS,
+      phoneticUK: c.phoneticUK,
+      phonicsJson: c.phonicsJson,
+      meaningZh: c.meaningZh,
+      partOfSpeech: c.partOfSpeech,
+      exampleEn: c.exampleEn,
+      exampleZh: c.exampleZh,
+      activeImageId: c.activeImageId,
+      topImage: c.images[0]?.filePath ?? "",
+    })),
+  });
+
+  const exportRoot = getProjectExportsDir(project.slug);
+  const xhsDir = path.join(exportRoot, `xhs-${fingerprint}`);
+  const relativeDir = path
+    .relative(DATA_DIR, xhsDir)
+    .split(path.sep)
+    .join("/");
+
+  // Instant <5ms cache hit when content is unchanged
+  if (!params.force) {
+    const cachedFiles = tryReadCachedManifest(xhsDir);
+    if (cachedFiles) {
+      const job = await prisma.exportJob.create({
+        data: {
+          projectId: project.id,
+          format: "xhs_png",
+          status: "done",
+          outputPath: relativeDir,
+        },
+      });
+      return {
+        jobId: job.id,
+        format: "xhs_png",
+        outputDir: xhsDir,
+        files: cachedFiles,
+        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        cached: true,
+      };
+    }
+  }
+
   const job = await prisma.exportJob.create({
     data: {
       projectId: project.id,
@@ -113,36 +197,37 @@ export async function exportProjectXhsPngs(params: {
     },
   });
 
-  const exportRoot = getProjectExportsDir(project.slug);
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const xhsDir = path.join(exportRoot, `xhs-${stamp}`);
   ensureDir(xhsDir);
 
-  let browser: Browser | null = null;
+  let context = null;
   try {
-    browser = await launchHeadlessBrowser();
-    const context = await browser.newContext({
+    const browser = await getSharedBrowser();
+    context = await browser.newContext({
       viewport: { width: 621, height: 828 },
       deviceScaleFactor: 2, // 621x828 @ 2x => exact 1242x1656 px
     });
     const page = await context.newPage();
 
+    // Single-navigation batch rendering: loads SSR data, fonts & CSS ONCE for all cards
+    const qs = new URLSearchParams();
+    qs.set("template", effectiveTemplate);
+    if (params.designQuery) {
+      const extra = new URLSearchParams(params.designQuery);
+      extra.forEach((v, k) => qs.set(k, v));
+    }
+    const batchUrl = `${params.baseUrl.replace(/\/+$/, "")}/render/xhs-batch/${project.id}?${qs.toString()}`;
+    await page.goto(batchUrl, { waitUntil: "networkidle", timeout: 60000 });
+    await waitForPageReady(page);
+
     const files: ExportedFileInfo[] = [];
 
     for (let i = 0; i < project.cards.length; i++) {
       const card = project.cards[i];
-      const query = params.template
-        ? `?template=${encodeURIComponent(params.template)}`
-        : "";
-      const url = `${params.baseUrl.replace(/\/+$/, "")}/render/xhs/${card.id}${query}`;
-      await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
-      await waitForPageReady(page);
-
       const fileName = `${String(i + 1).padStart(2, "0")}-${sanitizeFilename(card.word)}.png`;
       const fullPath = path.join(xhsDir, fileName);
 
-      const rootEl = page.locator("#xhs-card-root");
-      await rootEl.screenshot({ path: fullPath, type: "png" });
+      const cardLocator = page.locator(`#xhs-batch-card-${i}`);
+      await cardLocator.screenshot({ path: fullPath, type: "png" });
 
       const stat = fs.statSync(fullPath);
       const relativePath = path
@@ -158,10 +243,7 @@ export async function exportProjectXhsPngs(params: {
       });
     }
 
-    const relativeDir = path
-      .relative(DATA_DIR, xhsDir)
-      .split(path.sep)
-      .join("/");
+    writeCachedManifest(xhsDir, files);
 
     await prisma.exportJob.update({
       where: { id: job.id },
@@ -176,6 +258,8 @@ export async function exportProjectXhsPngs(params: {
       format: "xhs_png",
       outputDir: xhsDir,
       files,
+      durationMs: Math.round(performance.now() - startedAt),
+      cached: false,
     };
   } catch (error) {
     await prisma.exportJob.update({
@@ -187,8 +271,8 @@ export async function exportProjectXhsPngs(params: {
     });
     throw error;
   } finally {
-    if (browser) {
-      await browser.close();
+    if (context) {
+      await context.close().catch(() => {});
     }
   }
 }
@@ -198,13 +282,17 @@ export async function exportProjectA4Pdf(params: {
   baseUrl: string;
   mode?: "single" | "duplex";
   template?: string;
+  designQuery?: string;
+  force?: boolean;
 }): Promise<ExportResult> {
+  const startedAt = performance.now();
   const mode = params.mode ?? "single";
   const project = await prisma.project.findUnique({
     where: { id: params.projectId },
     include: {
       cards: {
-        select: { id: true },
+        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+        include: { images: { select: { id: true, filePath: true } } },
       },
     },
   });
@@ -216,6 +304,57 @@ export async function exportProjectA4Pdf(params: {
     throw new Error("该项目还没有词卡，请先生成或添加词条");
   }
 
+  const effectiveTemplate = params.template || project.cardTemplate;
+  const fingerprint = computeExportFingerprint({
+    v: 2,
+    format: "a4_pdf",
+    mode,
+    title: project.title,
+    topic: project.topic,
+    accent: project.accent,
+    watermarkText: project.watermarkText,
+    template: effectiveTemplate,
+    designQuery: params.designQuery ?? "",
+    cards: project.cards.map((c) => ({
+      id: c.id,
+      word: c.word,
+      phoneticUS: c.phoneticUS,
+      phoneticUK: c.phoneticUK,
+      phonicsJson: c.phonicsJson,
+      meaningZh: c.meaningZh,
+      partOfSpeech: c.partOfSpeech,
+      exampleEn: c.exampleEn,
+      exampleZh: c.exampleZh,
+      activeImageId: c.activeImageId,
+      topImage: c.images[0]?.filePath ?? "",
+    })),
+  });
+
+  const exportRoot = getProjectExportsDir(project.slug);
+  const pdfDir = path.join(exportRoot, `pdf-${mode}-${fingerprint}`);
+
+  if (!params.force) {
+    const cachedFiles = tryReadCachedManifest(pdfDir);
+    if (cachedFiles) {
+      const job = await prisma.exportJob.create({
+        data: {
+          projectId: project.id,
+          format: "a4_pdf",
+          status: "done",
+          outputPath: cachedFiles[0].relativePath,
+        },
+      });
+      return {
+        jobId: job.id,
+        format: "a4_pdf",
+        outputDir: pdfDir,
+        files: cachedFiles,
+        durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+        cached: true,
+      };
+    }
+  }
+
   const job = await prisma.exportJob.create({
     data: {
       projectId: project.id,
@@ -224,28 +363,29 @@ export async function exportProjectA4Pdf(params: {
     },
   });
 
-  const exportRoot = getProjectExportsDir(project.slug);
-  const pdfDir = path.join(exportRoot, "pdf");
   ensureDir(pdfDir);
 
-  let browser: Browser | null = null;
+  let context = null;
   try {
-    browser = await launchHeadlessBrowser();
-    const context = await browser.newContext({
+    const browser = await getSharedBrowser();
+    context = await browser.newContext({
       viewport: { width: 1200, height: 1697 },
       deviceScaleFactor: 2,
     });
     const page = await context.newPage();
 
-    const templateQuery = params.template
-      ? `&template=${encodeURIComponent(params.template)}`
-      : "";
-    const url = `${params.baseUrl.replace(/\/+$/, "")}/render/pdf/${project.id}?mode=${mode}${templateQuery}`;
+    const qs = new URLSearchParams();
+    qs.set("mode", mode);
+    qs.set("template", effectiveTemplate);
+    if (params.designQuery) {
+      const extra = new URLSearchParams(params.designQuery);
+      extra.forEach((v, k) => qs.set(k, v));
+    }
+    const url = `${params.baseUrl.replace(/\/+$/, "")}/render/pdf/${project.id}?${qs.toString()}`;
     await page.goto(url, { waitUntil: "networkidle", timeout: 60000 });
     await waitForPageReady(page);
 
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const fileName = `${project.slug}-a4-${mode}-${stamp}.pdf`;
+    const fileName = `${project.slug}-a4-${mode}.pdf`;
     const fullPath = path.join(pdfDir, fileName);
 
     await page.pdf({
@@ -262,6 +402,16 @@ export async function exportProjectA4Pdf(params: {
       .split(path.sep)
       .join("/");
 
+    const files: ExportedFileInfo[] = [
+      {
+        name: fileName,
+        relativePath,
+        url: getAssetPublicUrl(relativePath),
+        sizeBytes: stat.size,
+      },
+    ];
+    writeCachedManifest(pdfDir, files);
+
     await prisma.exportJob.update({
       where: { id: job.id },
       data: {
@@ -274,14 +424,9 @@ export async function exportProjectA4Pdf(params: {
       jobId: job.id,
       format: "a4_pdf",
       outputDir: pdfDir,
-      files: [
-        {
-          name: fileName,
-          relativePath,
-          url: getAssetPublicUrl(relativePath),
-          sizeBytes: stat.size,
-        },
-      ],
+      files,
+      durationMs: Math.round(performance.now() - startedAt),
+      cached: false,
     };
   } catch (error) {
     await prisma.exportJob.update({
@@ -293,8 +438,8 @@ export async function exportProjectA4Pdf(params: {
     });
     throw error;
   } finally {
-    if (browser) {
-      await browser.close();
+    if (context) {
+      await context.close().catch(() => {});
     }
   }
 }

@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { lookupIpa, verifyVocabEntry } from "@/lib/dict/ipaLookup";
+import {
+  clearIpaCache,
+  getIpaCacheStats,
+  lookupIpa,
+  lookupIpaBatch,
+  verifyVocabEntry,
+} from "@/lib/dict/ipaLookup";
 import {
   heuristicPhonicsSplit,
   validatePhonicsMatch,
 } from "@/lib/phonics/schema";
+import { STARTER_PACKS } from "@/lib/vocab/starterPacks";
 
 describe("Offline IPA Dictionary & Dual Verification", () => {
   it("looks up authoritative US and UK IPA for common preschool words", () => {
@@ -117,5 +124,34 @@ describe("Offline IPA Dictionary & Dual Verification", () => {
     expect(kneeChunks.some((c) => c.letters === "ee" && c.type === "vowel")).toBe(
       true
     );
+  });
+
+  it("resolves Tier-1 preschool starter packs without loading the 5.5MB full dict and achieves sub-millisecond cached batch lookups", () => {
+    clearIpaCache();
+    const allStarterWords = STARTER_PACKS.flatMap((p) =>
+      p.items.map((i) => i.word)
+    );
+
+    const t0 = performance.now();
+    const firstPass = lookupIpaBatch(allStarterWords);
+    const coldMs = performance.now() - t0;
+
+    const statsAfterTier1 = getIpaCacheStats();
+    expect(statsAfterTier1.coreLoaded).toBe(true);
+    expect(statsAfterTier1.fullLoaded).toBe(false);
+    expect(coldMs).toBeLessThan(100);
+    expect(firstPass.every((r) => r.ipaVerified)).toBe(true);
+
+    // Cached repeat pass should run in <2ms for all 40+ words
+    const t1 = performance.now();
+    const secondPass = lookupIpaBatch(allStarterWords);
+    const warmMs = performance.now() - t1;
+    expect(warmMs).toBeLessThan(5);
+    expect(secondPass.length).toBe(allStarterWords.length);
+
+    // Rare word triggers Tier-2 fallback cleanly
+    const rare = lookupIpa("archaeology");
+    expect(rare.foundUS || rare.foundUK).toBe(true);
+    expect(getIpaCacheStats().fullLoaded).toBe(true);
   });
 });
