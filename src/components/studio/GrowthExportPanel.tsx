@@ -265,20 +265,24 @@ export function GrowthExportPanel({
         </div>
 
         {errorText && (
-          <div role="alert" className="mt-4 rounded-xl bg-coral-red-soft px-4 py-2.5 text-xs text-coral-red">
+          <div role="alert" className="mt-4 rounded-xl bg-coral-red-soft px-4 py-2.5 text-xs text-coral-red [overflow-wrap:anywhere]">
             本次导出失败：{errorText}
           </div>
         )}
 
         {lastResult && (
-          <div role="region" aria-label="上次导出文件" className="mt-4 rounded-2xl border border-forest-green/35 bg-forest-green-soft/75 p-4">
+          <div
+            role="region"
+            aria-label="上次导出文件"
+            className="mt-4 min-w-0 rounded-2xl border border-forest-green/35 bg-forest-green-soft/75 p-4 [overflow-wrap:anywhere]"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-forest-green">
               <span role="status">
                 上次成功导出：{lastResult.files.length} 个文件 · 耗时{" "}
                 {lastResult.durationMs}ms
                 {lastResult.cached ? " · 已复用相同内容的导出" : ""}
               </span>
-              <span className="font-normal text-ink-brown/70">
+              <span className="min-w-0 max-w-full font-normal text-ink-brown/70">
                 本地路径：{lastResult.outputDir}
               </span>
             </div>
@@ -291,11 +295,13 @@ export function GrowthExportPanel({
                   download={file.name}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-forest-green/30 bg-white px-3 py-1.5 text-xs font-semibold text-acorn-brown shadow-2xs hover:border-acorn-brown"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-forest-green/30 bg-white px-3 py-1.5 text-xs font-semibold text-acorn-brown shadow-2xs hover:border-acorn-brown"
                 >
-                  <Download className="h-3.5 w-3.5 text-forest-green" />
-                  {file.name} ({Math.max(1, Math.round(file.sizeBytes / 1024))}{" "}
-                  KB)
+                  <Download className="h-3.5 w-3.5 shrink-0 text-forest-green" />
+                  <span className="min-w-0">
+                    {file.name}{" "}
+                    <span className="whitespace-nowrap">({Math.max(1, Math.round(file.sizeBytes / 1024))} KB)</span>
+                  </span>
                 </a>
               ))}
             </div>

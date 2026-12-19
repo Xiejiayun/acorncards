@@ -11,7 +11,7 @@ import type { Page } from "playwright";
 import { launchHeadlessBrowser } from "../src/lib/export/browserPool";
 import { DATA_DIR, EXPORTS_DATA_DIR, PROJECTS_DATA_DIR } from "../src/lib/paths";
 
-const title = `e2e-${randomUUID()}`;
+const title = `e2e-${randomUUID().replaceAll("-", "")}`;
 const meaning = "青梨（手动编辑）";
 
 function checkBundle(zip: Buffer) {
@@ -104,6 +104,38 @@ async function createDeck(page: Page) {
   return project.id as string;
 }
 
+async function checkDownloadLayout(page: Page) {
+  const result = page.getByRole("region", { name: "上次导出文件" });
+  const initial = page.viewportSize();
+  assert.ok(initial);
+  for (const large of [true, false]) {
+    await page.getByRole("button", { name: "大字阅读", pressed: !large }).click();
+    await page.locator(`[data-reading-size="${large ? "large" : "standard"}"]`).waitFor();
+    for (const width of [320, 375, 640, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: initial.height });
+      const layout = await result.evaluate(async (region) => {
+        await document.fonts.ready;
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        const bounds = region.getBoundingClientRect();
+        const fits = Array.from(region.querySelectorAll("span, a")).every((element) => {
+          const box = element.getBoundingClientRect();
+          return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 &&
+            element.scrollWidth <= element.clientWidth + 1;
+        });
+        const links = Array.from(region.querySelectorAll("a[download]"));
+        return {
+          documentWidth: document.documentElement.scrollWidth,
+          fits,
+          fullIcons: links.length > 0 && links.every((link) =>
+            (link.querySelector("svg")?.getBoundingClientRect().width ?? 0) >= 14),
+        };
+      });
+      assert.deepEqual(layout, { documentWidth: width, fits: true, fullIcons: true }, `Downloads at ${width}px, large=${large}`);
+    }
+  }
+  await page.setViewportSize(initial);
+}
+
 async function exportDeck(page: Page, projectId: string) {
   const share = page.getByRole("button", { name: /打印与分享/ });
   const artwork = page.getByRole("button", { name: /画风与生图/ });
@@ -132,7 +164,11 @@ async function exportDeck(page: Page, projectId: string) {
   await artwork.click();
   await share.click();
   assert.equal(await link.getAttribute("href"), result.files[0].url);
+  assert.equal(await page.getByText(/^本地路径：/).textContent(), `本地路径：${result.outputDir}`);
+  assert.ok((await link.textContent())?.includes(result.files[0].name));
+  await checkDownloadLayout(page);
   const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  assert.equal(download.suggestedFilename(), result.files[0].name);
   checkBundle(fs.readFileSync(await download.path()));
   console.log("Passed: ZIP completed off-panel and remained downloadable with ordered PNGs, covers, PDFs and saved text.");
 
@@ -150,6 +186,8 @@ async function exportDeck(page: Page, projectId: string) {
   await page.getByRole("link", { name: /02-apple\.png/ }).waitFor();
   assert.equal(await link.count(), 0);
   assert.equal(await error.count(), 0);
+  await checkDownloadLayout(page);
+  console.log("Passed: ZIP and PNG downloads, icons and local paths fit at 6 widths and both reading sizes.");
   console.log("Passed: simulated network failure preserved the last download; retry replaced it and cleared the error.");
 }
 
