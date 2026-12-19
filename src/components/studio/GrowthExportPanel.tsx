@@ -294,13 +294,13 @@ export function GrowthExportPanel({
       </div>
 
       {/* Live Cover + Tail Preview + Viral Xiaohongshu Copywriting */}
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Cover & Tail Preview (7 cols) */}
         <div className="space-y-3 lg:col-span-7">
           <h4 className="text-sm font-bold text-acorn-brown">
             主题封面与学习尾页预览
           </h4>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <CoverCardCanvas
               title={title}
               topic={topic}
@@ -324,7 +324,7 @@ export function GrowthExportPanel({
         </div>
 
         {/* Viral Xiaohongshu Copywriting (5 cols) */}
-        <div className="space-y-3 rounded-3xl border border-cream-border bg-cream-card p-5 lg:col-span-5">
+        <div className="min-w-0 space-y-3 rounded-3xl border border-cream-border bg-cream-card p-5 [overflow-wrap:anywhere] lg:col-span-5">
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-bold text-acorn-brown">
               分享文案（一键复制）

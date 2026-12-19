@@ -721,9 +721,9 @@ export function ProjectWorkbench({
   return (
     <div className="space-y-6">
       {/* STUDIO HEADER */}
-      <div className="studio-surface rounded-3xl p-5 sm:p-7">
+      <div className="studio-surface rounded-3xl p-4 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 rounded-full border border-cream-border bg-cream-paper px-3 py-1 text-xs font-semibold text-misty-gray transition-colors hover:border-forest-green/40 hover:text-forest-green"
@@ -780,7 +780,7 @@ export function ProjectWorkbench({
         </div>
 
         {/* 4-TAB CREATIVE STUDIO NAVIGATION */}
-        <div className="mt-5 grid grid-cols-2 gap-2.5 border-t border-cream-border pt-5 sm:grid-cols-4">
+        <div role="group" aria-label="工坊步骤" className="mt-5 grid grid-cols-2 gap-2.5 border-t border-cream-border pt-5 sm:grid-cols-4">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
@@ -790,13 +790,13 @@ export function ProjectWorkbench({
                 disabled={(!!deletingCardId || (generating && replaceExisting)) && !isActive}
                 onClick={() => setActiveTab(tab.id)}
                 aria-pressed={isActive}
-                className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left transition-all ${
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 py-2 transition-all lg:flex-row lg:justify-between lg:px-3 lg:py-3 ${
                   isActive
                     ? "border-forest-green bg-forest-green text-white shadow-sm"
                     : "border-cream-border bg-cream-paper/75 text-ink-brown hover:border-forest-green/40 hover:bg-cream-paper"
                 }`}
               >
-                <span className="flex items-center gap-2 text-xs font-bold sm:text-sm">
+                <span className="flex items-center gap-1 text-xs font-bold sm:text-sm lg:gap-2 [&>svg]:shrink-0">
                   {tab.icon}
                   {tab.label}
                 </span>
