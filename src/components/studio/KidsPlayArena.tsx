@@ -62,26 +62,19 @@ export function KidsPlayArena({
   const [feedback, setFeedback] = useState<"idle" | "correct" | "wrong">("idle");
   const [selectedWrongId, setSelectedWrongId] = useState<string | null>(null);
   const [quizFinished, setQuizFinished] = useState(false);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bounceTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const clearTimers = useCallback(() => {
-    timers.current.forEach(clearTimeout);
-    timers.current = [];
+    if (highlightTimer.current) clearTimeout(highlightTimer.current);
+    highlightTimer.current = null;
     if (bounceTimer.current) clearInterval(bounceTimer.current);
     bounceTimer.current = null;
     stopSpeech();
   }, []);
 
-  function schedule(callback: () => void, delay: number) {
-    const timer = setTimeout(() => {
-      timers.current = timers.current.filter((item) => item !== timer);
-      callback();
-    }, delay);
-    timers.current.push(timer);
-  }
-
-  function switchMode(next: "review" | "flashcard") {
+  function switchMode(next: typeof mode) {
+    if (mode === next) return;
     clearTimers();
     setActiveSyllable(null);
     setMode(next);
@@ -115,7 +108,7 @@ export function KidsPlayArena({
         }, 420);
       } else {
         setActiveSyllable(0);
-        timers.current.push(setTimeout(() => setActiveSyllable(null), 550));
+        highlightTimer.current = setTimeout(() => setActiveSyllable(null), 550);
       }
 
       speakEnglish(card.word, { accent, mode: speed });
@@ -154,20 +147,28 @@ export function KidsPlayArena({
   );
   const canQuiz = quizOptions.length > 1;
 
-  function startQuiz() {
-    if (!canQuiz) return;
-    clearTimers();
-    setActiveSyllable(null);
-    setMode("quiz");
+  useEffect(() => {
+    if (mode !== "quiz" || !quizTarget || quizFinished || feedback === "wrong") return;
+    const timer = setTimeout(() => {
+      if (feedback === "idle") {
+        speakEnglish(quizTarget.word, { accent, mode: "normal" });
+      } else if (quizRound + 1 >= cards.length) {
+        setQuizFinished(true);
+      } else {
+        setQuizRound(quizRound + 1);
+        setFeedback("idle");
+      }
+    }, feedback === "correct" ? 1150 : 250);
+    return () => clearTimeout(timer);
+  }, [accent, cards.length, feedback, mode, quizFinished, quizRound, quizTarget]);
+
+  function restartQuiz() {
     setQuizRound(0);
     setAcorns(0);
     setStreak(0);
     setFeedback("idle");
     setSelectedWrongId(null);
     setQuizFinished(false);
-    if (cards[0]) {
-      schedule(() => speakEnglish(cards[0].word, { accent, mode: "normal" }), 250);
-    }
   }
 
   function handleQuizPick(picked: WordCardData) {
@@ -179,17 +180,6 @@ export function KidsPlayArena({
       setAcorns((a) => a + 1);
       setStreak((s) => s + 1);
       setSelectedWrongId(null);
-
-      schedule(() => {
-        if (quizRound + 1 >= cards.length) {
-          setQuizFinished(true);
-        } else {
-          const nextRound = quizRound + 1;
-          setQuizRound(nextRound);
-          setFeedback("idle");
-          speakEnglish(cards[nextRound].word, { accent, mode: "normal" });
-        }
-      }, 1150);
     } else {
       playQuizChime(false);
       setFeedback("wrong");
@@ -258,7 +248,7 @@ export function KidsPlayArena({
             aria-pressed={mode === "quiz"}
             disabled={!canQuiz}
             aria-describedby={canQuiz ? undefined : "quiz-requirement"}
-            onClick={startQuiz}
+            onClick={() => switchMode("quiz")}
             className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm ${
               mode === "quiz"
                 ? "bg-coral-red text-white shadow-xs"
@@ -276,7 +266,8 @@ export function KidsPlayArena({
         )}
       </div>
 
-      {mode === "review" ? <ReviewSession cards={cards} accent={accent} /> : mode === "flashcard" && currentCard ? (
+      <ReviewSession active={mode === "review"} cards={cards} accent={accent} />
+      {mode !== "review" && (mode === "flashcard" && currentCard ? (
         /* INTERACTIVE FLIP FLASHCARD ARENA */
         <div className="mx-auto max-w-xl space-y-5">
           {/* Progress Acorn Trail */}
@@ -419,7 +410,7 @@ export function KidsPlayArena({
           <div className="mt-6 flex justify-center gap-3">
             <button
               type="button"
-              onClick={startQuiz}
+              onClick={restartQuiz}
               className="inline-flex items-center gap-2 rounded-2xl bg-coral-red px-6 py-3 text-sm font-bold text-white shadow-sm hover:opacity-95"
             >
               <RotateCcw className="h-4 w-4" />
@@ -488,7 +479,7 @@ export function KidsPlayArena({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div role="group" aria-label="听音选项" className="grid grid-cols-2 gap-4">
             {quizOptions.map((option) => {
               const isCorrectRevealed =
                 feedback === "correct" && option.id === quizTarget?.id;
@@ -533,7 +524,7 @@ export function KidsPlayArena({
             })}
           </div>
         </div>
-      )}
+      ))}
     </div>
   );
 }
