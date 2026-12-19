@@ -59,6 +59,8 @@ npx tsx scripts/benchmark-dashboard.ts
 
 服务运行时，可在另一终端执行 `npx tsx scripts/smoke-browser.ts`，检查六种方向在 375/768/1440px、普通/大字阅读下的布局与浏览器错误。它不会提交表单或改动项目；设置 `SMOKE_BASE_URL` 可指定本地预览端口。
 
+如需同时检查样式工坊，设置 `SMOKE_PROJECT_ID` 为已有非空项目的 ID，再运行同一脚本。它会在 320、375、768、1440px 和两种字号下检查预览工具栏，并在多卡项目中验证前后翻页，不修改词卡。
+
 ## 文档
 
 - [学习场景及数据库升级](docs/learning-profiles.md)

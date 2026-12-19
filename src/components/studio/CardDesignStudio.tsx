@@ -203,11 +203,11 @@ export function CardDesignStudio({
 
       {/* WORD CARD PICKER + FACE / AUDIO TOOLBAR */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cream-border bg-cream-card/90 px-4 py-3">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="shrink-0 text-xs font-semibold text-misty-gray">
+        <div className="flex min-w-0 flex-[1_1_24rem] flex-wrap items-center gap-2">
+          <span className="w-full shrink-0 text-xs font-semibold text-misty-gray sm:w-auto">
             预览词卡
           </span>
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-1 items-center gap-1 sm:max-w-[292px]">
             <button
               type="button"
               disabled={safeIndex <= 0}
@@ -216,7 +216,7 @@ export function CardDesignStudio({
                   setSelectedIndex((i) => Math.max(0, i - 1))
                 )
               }
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-cream-border bg-cream-paper text-ink-brown hover:border-forest-green/40 disabled:opacity-40"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cream-border bg-cream-paper text-ink-brown hover:border-forest-green/40 disabled:opacity-40"
               aria-label="上一张词卡"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -227,7 +227,7 @@ export function CardDesignStudio({
               onChange={(e) =>
                 startTransition(() => setSelectedIndex(Number(e.target.value)))
               }
-              className="max-w-[220px] rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 font-phonics text-xs font-bold text-ink-brown"
+              className="min-w-0 flex-1 rounded-xl border border-cream-border bg-cream-paper px-1.5 py-1.5 font-phonics text-xs font-bold text-ink-brown sm:px-3"
             >
               {cards.map((c, i) => (
                 <option key={c.id} value={i}>
@@ -244,7 +244,7 @@ export function CardDesignStudio({
                   setSelectedIndex((i) => Math.min(cards.length - 1, i + 1))
                 )
               }
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-cream-border bg-cream-paper text-ink-brown hover:border-forest-green/40 disabled:opacity-40"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-cream-border bg-cream-paper text-ink-brown hover:border-forest-green/40 disabled:opacity-40"
               aria-label="下一张词卡"
             >
               <ChevronRight className="h-4 w-4" />
@@ -255,7 +255,8 @@ export function CardDesignStudio({
             onClick={() =>
               speakEnglish(activeCard.word, { accent, mode: "normal" })
             }
-            className="inline-flex h-8 items-center gap-1 rounded-lg border border-cream-border bg-cream-paper px-2.5 text-xs font-semibold text-forest-green transition-colors hover:border-forest-green/50 hover:bg-forest-green-soft"
+            aria-label={`试听 ${activeCard.word}`}
+            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg border border-cream-border bg-cream-paper px-2.5 text-xs font-semibold text-forest-green transition-colors hover:border-forest-green/50 hover:bg-forest-green-soft"
           >
             <Volume2 className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">试听</span>
@@ -367,7 +368,7 @@ export function CardDesignStudio({
           </div>
 
           {/* 10 Live Rendered Candidates Grid */}
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {ageCandidates.map((candidate) => {
               const isSelected = isDesignMatchingCandidate(design, candidate);
               return (
@@ -734,7 +735,7 @@ export function CardDesignStudio({
             </div>
           </div>
 
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {visibleTemplates.map((tpl) => {
               const isSelected = design.template === tpl.id;
               return (
