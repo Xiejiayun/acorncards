@@ -2,21 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureDefaultStylePreset, prisma } from "@/lib/db/prisma";
 import { slugify } from "@/lib/paths";
-import { getAppSettings, saveProjectDesignConfig } from "@/lib/ai/settings";
-import { getLearningProfile, getProfileCardDesign, LEARNING_PROFILE_IDS } from "@/lib/vocab/learningProfiles";
-import { CARD_PALETTE_IDS, CARD_TEMPLATE_IDS } from "@/lib/theme/cardTemplates";
-
-const InitialCardDesignSchema = z.object({
-  template: z.enum(CARD_TEMPLATE_IDS).optional(),
-  palette: z.enum(CARD_PALETTE_IDS).optional(),
-  showSoundCues: z.boolean().optional(),
-  showLetterStamp: z.boolean().optional(),
-  showIpa: z.boolean().optional(),
-  showMeaning: z.boolean().optional(),
-  showExample: z.boolean().optional(),
-  showWatermark: z.boolean().optional(),
-  fontScale: z.enum(["compact", "standard", "large"]).optional(),
-});
+import { getAppSettings } from "@/lib/ai/settings";
+import { createProjectWithDesign } from "@/lib/db/createProject";
+import { getProfileCardDesign, LEARNING_PROFILE_IDS } from "@/lib/vocab/learningProfiles";
+import { CardDesignSchema } from "@/lib/theme/cardDesignSchema";
 
 const CreateProjectSchema = z.object({
   title: z.string().trim().min(1, "请输入项目标题"),
@@ -25,7 +14,7 @@ const CreateProjectSchema = z.object({
   accent: z.enum(["US", "UK"]).optional(),
   watermarkText: z.string().trim().optional(),
   stylePresetId: z.string().trim().optional(),
-  cardDesign: InitialCardDesignSchema.optional(),
+  cardDesign: CardDesignSchema.optional(),
 });
 
 export async function GET() {
@@ -60,36 +49,18 @@ export async function POST(request: Request) {
     const defaultPreset = await ensureDefaultStylePreset();
     const stylePresetId = parsed.data.stylePresetId || defaultPreset.id;
 
-    const baseSlug = slugify(parsed.data.title || parsed.data.topic);
-    let slug = baseSlug;
-    let suffix = 1;
-    while (await prisma.project.findUnique({ where: { slug } })) {
-      slug = `${baseSlug}-${suffix++}`;
-    }
-
-    const baseDesign = getProfileCardDesign(parsed.data.learningProfile);
-    const mergedDesign = { ...baseDesign, ...parsed.data.cardDesign };
-    const effectiveTemplate =
-      mergedDesign.template ?? getLearningProfile(parsed.data.learningProfile).template;
-
-    const project = await prisma.project.create({
+    const project = await createProjectWithDesign({
       data: {
         title: parsed.data.title,
         topic: parsed.data.topic,
         learningProfile: parsed.data.learningProfile,
-        cardTemplate: effectiveTemplate,
-        slug,
+        slug: slugify(parsed.data.title),
         accent: parsed.data.accent ?? settings.defaultAccent,
         watermarkText: parsed.data.watermarkText ?? settings.defaultWatermark,
         stylePresetId,
       },
-      include: {
-        stylePreset: true,
-        _count: { select: { cards: true, exportJobs: true } },
-      },
+      cardDesign: { ...getProfileCardDesign(parsed.data.learningProfile), ...parsed.data.cardDesign },
     });
-
-    await saveProjectDesignConfig(project.id, mergedDesign, project.cardTemplate);
     return NextResponse.json({ project }, { status: 201 });
   } catch (error) {
     console.error("POST /api/projects error:", error);
