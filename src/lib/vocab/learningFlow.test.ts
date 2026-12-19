@@ -96,6 +96,72 @@ describe("Learning profile persistence through project APIs", () => {
     return { card, edit };
   }
 
+  it("commits only one of two competing edits to the same field", async () => {
+    const { card, edit } = await editableCard();
+    const expected = CardContentSchema.parse(card);
+    const responses = await Promise.all([
+      edit({ expected, meaningZh: "红苹果", exampleEn: "Red apple" }),
+      edit({ expected, meaningZh: "青苹果", exampleZh: "一个青苹果" }),
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+    const winner = responses.find((response) => response.ok)!;
+    const stored = await prisma.cardItem.findUniqueOrThrow({ where: { id: card.id } });
+    expect(CardContentSchema.parse(stored)).toEqual(CardContentSchema.parse((await winner.json()).card));
+  });
+
+  it("does not attach a stale translation, pronunciation or prompt to a renamed card", async () => {
+    const { card, edit } = await editableCard();
+    const expected = CardContentSchema.parse(card);
+    const renamed = await edit({ expected, word: "water", meaningZh: "水" });
+    expect(renamed.status).toBe(200);
+    for (const change of [
+      { meaningZh: "苹果" }, { phoneticUS: "/apple/" }, { imagePrompt: "red apple" },
+      { syllables: parsePhonicsJson(card.phonicsJson) }, { reverifyIpa: true }, { autoSplitPhonics: true },
+    ]) {
+      expect((await edit({ expected, ...change })).status).toBe(409);
+    }
+    const stored = await prisma.cardItem.findUniqueOrThrow({ where: { id: card.id } });
+    expect(CardContentSchema.parse(stored)).toEqual(CardContentSchema.parse((await renamed.json()).card));
+  });
+
+  it("guards implicit IPA and phonics replacements, not unrelated edits", async () => {
+    const { card, edit } = await editableCard();
+    const expected = CardContentSchema.parse(card);
+    expect((await edit({ expected: { word: "apple" }, exampleZh: "不完整" })).status).toBe(400);
+    const changed = await edit({ expected, phoneticUK: "/custom/" });
+    expect(changed.status).toBe(200);
+    expect((await edit({ expected, reverifyIpa: true })).status).toBe(409);
+    expect((await edit({ expected, word: "water" })).status).toBe(409);
+    const pronunciation = await changed.json();
+    expect(pronunciation.updatedFields.sort()).toEqual(["ipaSource", "ipaVerified", "phoneticUK", "phoneticUS"]);
+    const beforeSplit = CardContentSchema.parse(pronunciation.card);
+    const syllables = [{ text: "apple", chunks: [{ letters: "apple", type: "vowel" }] }];
+    expect((await edit({ expected: beforeSplit, syllables })).status).toBe(200);
+    expect((await edit({ expected: beforeSplit, autoSplitPhonics: true })).status).toBe(409);
+    expect((await edit({ expected: beforeSplit, word: "water" })).status).toBe(409);
+    const image = await prisma.imageAsset.create({
+      data: { cardItemId: card.id, filePath: "fruit.png", provider: "fixture", model: "test", promptUsed: "fruit" },
+    });
+    await prisma.cardItem.update({ where: { id: card.id }, data: { orderIndex: 2, activeImageId: image.id } });
+    const unrelated = await edit({ expected, meaningZh: "青苹果" });
+    expect(unrelated.status).toBe(200);
+    const result = await unrelated.json();
+    expect(result.updatedFields).toEqual(["meaningZh"]);
+    expect(result.card).toMatchObject({
+      word: "apple", phoneticUK: "/custom/", phonicsJson: JSON.stringify(syllables),
+      meaningZh: "青苹果", exampleZh: card.exampleZh, activeImageId: image.id, orderIndex: 2,
+    });
+  });
+
+  it("does not rename a card under a more recent example", async () => {
+    const { card, edit } = await editableCard();
+    const expected = CardContentSchema.parse(card);
+    expect((await edit({ expected, exampleEn: "A fresh apple." })).status).toBe(200);
+    expect((await edit({ expected, word: "water" })).status).toBe(409);
+    expect(await prisma.cardItem.findUniqueOrThrow({ where: { id: card.id } }))
+      .toMatchObject({ word: "apple", exampleEn: "A fresh apple." });
+  });
+
   it("selects only an existing version from the current card without applying a rejected edit", async () => {
     const { card, edit } = await editableCard();
     const other = await prisma.cardItem.create({ data: { projectId: card.projectId, word: "pear", orderIndex: 1 } });

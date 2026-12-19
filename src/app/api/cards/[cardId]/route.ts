@@ -11,6 +11,7 @@ import {
 } from "@/lib/phonics/schema";
 
 const UpdateCardSchema = CardContentSchema.omit({ phonicsJson: true }).partial().extend({
+  expected: CardContentSchema.optional(),
   word: z.string().trim().min(1).optional(),
   syllables: z.array(PhonicsSyllableSchema).optional(),
   status: z.enum(["draft", "ready", "error"]).optional(),
@@ -41,9 +42,10 @@ export async function PATCH(
       );
     }
 
-    const { syllables, autoSplitPhonics, reverifyIpa, ...fields } = parsed.data;
-    const nextWord = fields.word ?? existing.word;
-    const wordChanged = nextWord.toLowerCase() !== existing.word.toLowerCase();
+    const { expected, syllables, autoSplitPhonics, reverifyIpa, ...fields } = parsed.data;
+    const baseline = expected ?? CardContentSchema.parse(existing);
+    const nextWord = fields.word ?? baseline.word;
+    const wordChanged = nextWord.toLowerCase() !== baseline.word.toLowerCase();
     const updatePayload: Prisma.CardItemUpdateInput = { ...fields };
 
     if (syllables !== undefined) {
@@ -57,13 +59,13 @@ export async function PATCH(
         );
       }
       updatePayload.phonicsJson = JSON.stringify(syllables);
-    } else if (autoSplitPhonics || nextWord !== existing.word) {
+    } else if (autoSplitPhonics || nextWord !== baseline.word) {
       updatePayload.phonicsJson = JSON.stringify(heuristicPhonicsSplit(nextWord));
     }
 
     if (reverifyIpa || wordChanged || fields.phoneticUS !== undefined || fields.phoneticUK !== undefined) {
       const lookup = lookupIpa(nextWord);
-      const defaults = wordChanged ? lookup : existing;
+      const defaults = wordChanged ? lookup : baseline;
       const phoneticUS = reverifyIpa && lookup.foundUS ? lookup.phoneticUS : fields.phoneticUS ?? defaults.phoneticUS;
       const phoneticUK = reverifyIpa && lookup.foundUK ? lookup.phoneticUK : fields.phoneticUK ?? defaults.phoneticUK;
       const matches = (lookup.foundUS || lookup.foundUK) &&
@@ -74,9 +76,13 @@ export async function PATCH(
       updatePayload.ipaSource = matches ? lookup.ipaSource : "manual";
     }
 
+    const matchesBaseline = Object.fromEntries(Object.entries(baseline).filter(([field]) =>
+      field === "word" || Object.hasOwn(updatePayload, field) || (wordChanged && field !== "activeImageId")
+    ));
     const card = await prisma.cardItem.update({
       where: {
         id: cardId,
+        ...matchesBaseline,
         images: fields.activeImageId == null ? undefined : { some: { id: fields.activeImageId } },
       },
       data: updatePayload,
@@ -86,7 +92,7 @@ export async function PATCH(
       },
     });
 
-    return NextResponse.json({ card });
+    return NextResponse.json({ card, updatedFields: Object.keys(updatePayload) });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
       return NextResponse.json({ error: "词卡或插画版本已变化，请刷新后重试。" }, { status: 409 });
