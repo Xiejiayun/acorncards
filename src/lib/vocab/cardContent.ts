@@ -12,3 +12,5 @@ export const CardContentSchema = z.object({
   imagePrompt: z.string(),
   activeImageId: z.string().nullable(),
 });
+
+export const SavedDeckSchema = z.array(CardContentSchema.extend({ id: z.string().min(1) }));

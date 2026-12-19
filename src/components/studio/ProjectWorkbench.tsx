@@ -24,7 +24,7 @@ import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import type { ArtworkAction } from "./ArtLabTab";
 import type { ExportState } from "./GrowthExportPanel";
 import { getLearningProfile } from "@/lib/vocab/learningProfiles";
-import { CardContentSchema } from "@/lib/vocab/cardContent";
+import { CardContentSchema, SavedDeckSchema } from "@/lib/vocab/cardContent";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
 import { acknowledgeDraft, applyCardDraft, mergeArtwork, type CardArtwork, type CardDraft, type CardDrafts } from "./cardDrafts";
 import {
@@ -407,7 +407,7 @@ export function ProjectWorkbench({
       const payload = {
         ...(genMode === "custom" ? { customWordsText } : { topic: genTopic, count: genCount }),
         replaceExisting,
-        expectedCardIds: replaceExisting ? cards.map((card) => card.id) : undefined,
+        expectedCards: replaceExisting ? SavedDeckSchema.parse(savedCards) : undefined,
       };
 
       const res = await fetch(`/api/projects/${project.id}/generate-vocab`, {

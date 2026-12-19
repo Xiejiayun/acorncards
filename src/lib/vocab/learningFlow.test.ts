@@ -233,6 +233,41 @@ describe("Learning profile persistence through project APIs", () => {
     expect(await prisma.cardItem.findUnique({ where: { id: card.id } })).toBeNull();
   });
 
+  it("checks the displayed contents before invoking a replacement provider even when all IDs match", async () => {
+    const { card, edit } = await editableCard();
+    const context = { params: Promise.resolve({ id: card.projectId }) };
+    const payload = { customWordsText: "pear", replaceExisting: true, expectedCardIds: [card.id] };
+    const newer = await edit({ meaningZh: "另一窗口刚保存的释义" });
+    expect(newer.status).toBe(200);
+    const provider = vi.spyOn(llm, "createLLMProvider").mockReturnValue(null);
+    const stale = await generateVocab(request({ ...payload, expectedCards: [card] }), context);
+    expect(stale.status).toBe(409);
+    expect((await generateVocab(request({ ...payload, expectedCards: [{ id: card.id }] }), context)).status).toBe(400);
+    expect(provider).not.toHaveBeenCalled();
+    expect(await prisma.cardItem.findUniqueOrThrow({ where: { id: card.id } }))
+      .toMatchObject({ word: "apple", meaningZh: "另一窗口刚保存的释义" });
+    const confirmed = await generateVocab(request({ ...payload, expectedCards: [(await newer.json()).card] }), context);
+    expect(confirmed.status).toBe(200);
+    expect((await confirmed.json()).cards).toMatchObject([{ word: "pear" }]);
+  });
+
+  it("checks the visible card order and selected artwork, but not draft text or media histories", async () => {
+    const { card } = await editableCard();
+    const context = { params: Promise.resolve({ id: card.projectId }) };
+    const other = (await (await addCard(request({ word: "pear" }), context)).json()).card;
+    const replace = (expectedCards: unknown[]) => generateVocab(request({
+      customWordsText: "water", replaceExisting: true, useOfflineFallback: true, expectedCards,
+    }), context);
+    expect((await replace([other, card])).status).toBe(409);
+    const image = await prisma.imageAsset.create({
+      data: { cardItemId: card.id, filePath: "apple.png", provider: "fixture", model: "test", promptUsed: "apple" },
+    });
+    await prisma.cardItem.update({ where: { id: card.id }, data: { activeImageId: image.id } });
+    expect((await replace([card, other])).status).toBe(409);
+    expect(await prisma.cardItem.count({ where: { projectId: card.projectId } })).toBe(2);
+    expect((await replace([{ ...card, activeImageId: image.id }, other])).status).toBe(200);
+  });
+
   it("does not replace a deck edited while the vocabulary provider was running", async () => {
     const response = await createFromPack(request({ packId: "everyday-joy" }));
     const { project } = await response.json();
