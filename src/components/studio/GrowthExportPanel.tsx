@@ -27,6 +27,8 @@ import {
 } from "@/lib/theme/cardTemplates";
 
 export interface GrowthExportPanelProps {
+  exportingKey: string | null;
+  setExportingKey: (key: string | null) => void;
   projectId: string;
   title: string;
   topic: string;
@@ -45,6 +47,8 @@ export interface GrowthExportPanelProps {
 }
 
 export function GrowthExportPanel({
+  exportingKey,
+  setExportingKey,
   projectId,
   title,
   topic,
@@ -54,7 +58,6 @@ export function GrowthExportPanel({
   design,
   cards,
 }: GrowthExportPanelProps) {
-  const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<ExportResult | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
