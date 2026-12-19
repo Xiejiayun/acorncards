@@ -62,6 +62,19 @@ async function checkStudyProgress(page: Page) {
   if (await quiz.isEnabled()) {
     await quiz.click();
     const options = page.getByRole("group", { name: "听音选项" });
+    await options.waitFor();
+    for (const width of [320, 375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const large of [false, true]) {
+        await setReadingSize(page, large);
+        const context = `quiz ${width}px / large=${large}`;
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, context);
+        const clipped = await options.getByRole("button").evaluateAll((choices) =>
+          choices.filter((choice) => choice.scrollWidth > choice.clientWidth + 1).length,
+        );
+        assert.equal(clipped, 0, `${context}: choices must fit their buttons`);
+      }
+    }
     await options.getByRole("button", { name: word, exact: true }).click();
     await page.getByText(/答对啦/).waitFor();
     await flashcards.click();
