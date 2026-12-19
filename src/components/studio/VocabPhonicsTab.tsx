@@ -109,7 +109,7 @@ export function VocabPhonicsTab({
   onCycleChunkType,
 }: VocabPhonicsTabProps) {
   return (
-    <div className="space-y-6">
+    <fieldset disabled={generating && replaceExisting} className="min-w-0 space-y-6">
       <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-base font-bold text-acorn-brown">
@@ -192,6 +192,7 @@ export function VocabPhonicsTab({
             <label className="inline-flex items-center gap-2 text-xs text-ink-brown/80">
               <input
                 type="checkbox"
+                disabled={generating}
                 checked={replaceExisting}
                 onChange={(e) => setReplaceExisting(e.target.checked)}
                 className="rounded border-cream-border accent-acorn-brown"
@@ -494,6 +495,6 @@ export function VocabPhonicsTab({
           </div>
         )}
       </section>
-    </div>
+    </fieldset>
   );
 }

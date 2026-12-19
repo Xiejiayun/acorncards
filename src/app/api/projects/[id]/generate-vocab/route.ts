@@ -16,8 +16,16 @@ const GenerateVocabSchema = z.object({
   count: z.number().int().min(1).max(30).default(8),
   customWordsText: z.string().optional(),
   replaceExisting: z.boolean().default(false),
+  expectedCardIds: z.array(z.string().min(1)).optional(),
   useOfflineFallback: z.boolean().default(false),
 });
+
+function deckConflict() {
+  return NextResponse.json(
+    { error: "词表已发生变化，未覆盖任何词卡。请刷新页面并核对后再试。" },
+    { status: 409 }
+  );
+}
 
 export async function POST(
   request: Request,
@@ -27,7 +35,7 @@ export async function POST(
     const { id } = await context.params;
     const project = await prisma.project.findUnique({
       where: { id },
-      include: { cards: { select: { orderIndex: true } } },
+      select: { topic: true, accent: true, learningProfile: true },
     });
 
     if (!project) {
@@ -56,6 +64,22 @@ export async function POST(
         { error: "请至少输入一个英文单词" },
         { status: 400 }
       );
+    }
+
+    const versionQuery = {
+      where: { projectId: id },
+      select: { id: true, updatedAt: true },
+      orderBy: { id: "asc" },
+    } as const;
+    const original = parsed.data.replaceExisting
+      ? await prisma.cardItem.findMany(versionQuery)
+      : null;
+    const confirmed = parsed.data.expectedCardIds;
+    if (original && confirmed) {
+      const ids = new Set(confirmed);
+      if (original.length !== confirmed.length || original.some((card) => !ids.has(card.id))) {
+        return deckConflict();
+      }
     }
 
     const settings = await getAppSettings();
@@ -88,14 +112,20 @@ export async function POST(
       verifyVocabEntry(item)
     );
 
-    const baseOrder = parsed.data.replaceExisting
-      ? 0
-      : project.cards.reduce((max, c) => Math.max(max, c.orderIndex + 1), 0);
-
     // Replacement must be all-or-nothing: a failed insert must not erase the old deck.
     const createdCards = await prisma.$transaction(async (transaction) => {
-      if (parsed.data.replaceExisting) {
+      let baseOrder = 0;
+      if (original) {
+        const current = await transaction.cardItem.findMany(versionQuery);
+        if (current.length !== original.length || current.some((card, index) =>
+          card.id !== original[index].id || card.updatedAt.getTime() !== original[index].updatedAt.getTime()
+        )) return null;
         await transaction.cardItem.deleteMany({ where: { projectId: id } });
+      } else {
+        const last = await transaction.cardItem.findFirst({
+          where: { projectId: id }, orderBy: { orderIndex: "desc" }, select: { orderIndex: true },
+        });
+        baseOrder = (last?.orderIndex ?? -1) + 1;
       }
       return Promise.all(verifiedItems.map((item, idx) =>
         transaction.cardItem.create({
@@ -119,6 +149,8 @@ export async function POST(
         })
       ));
     });
+
+    if (!createdCards) return deckConflict();
 
     const mismatches = verifiedItems
       .filter((v) => v.hasMismatchUS || v.hasMismatchUK)
