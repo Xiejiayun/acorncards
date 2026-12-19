@@ -92,7 +92,9 @@ export function ProjectWorkbench({
 }: {
   initialProject: WorkbenchProject;
 }) {
-  const [project, setProject] = useState<WorkbenchProject>(initialProject);
+  const project = initialProject;
+  const [accent, setAccent] = useState<"US" | "UK">(project.accent === "UK" ? "UK" : "US");
+  const [accentSaveState, setAccentSaveState] = useState<"saved" | "saving" | "error">("saved");
   const [savedCards, setSavedCards] = useState(initialProject.cards);
   const [drafts, setDrafts] = useState<CardDrafts>({});
   const cards = useMemo(() => savedCards.map((card) =>
@@ -128,8 +130,10 @@ export function ProjectWorkbench({
   const [batchConcurrency, setBatchConcurrency] = useState<1 | 2 | 3>(1);
   const [startingBatch, setStartingBatch] = useState(false);
   const [generatingAudio, setGeneratingAudio] = useState(false);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const accentLocked = accentSaveState === "saving" || generatingAudio || exportingKey !== null;
   const updatingCards = savingCardIds.size > 0 || addingWord || reordering || !!deletingCardId || generating;
-  const savedCardsReady = !pendingCount && !updatingCards;
+  const savedCardsReady = !pendingCount && !updatingCards && accentSaveState === "saved";
   const cardWorkPending = addingWord || reordering || savingCardIds.size > 0 || !!generatingCardId ||
     !!uploadingCardId || startingBatch || !!(batchJob && !batchJob.done) || generatingAudio;
   const [showFullDeckGallery, setShowFullDeckGallery] = useState(false);
@@ -144,7 +148,6 @@ export function ProjectWorkbench({
     )
   );
 
-  const accent: "US" | "UK" = project.accent === "UK" ? "UK" : "US";
   const verifiedCount = cards.filter((c) => c.ipaVerified).length;
   const illustratedCount = cards.filter((c) => Boolean(c.activeImageId)).length;
   const failedCards = cards.filter((c) => c.status === "error");
@@ -378,14 +381,24 @@ export function ProjectWorkbench({
   }
 
   async function handleAccentToggle(nextAccent: "US" | "UK") {
-    if (project.accent === nextAccent) return;
-    const res = await fetch(`/api/projects/${project.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accent: nextAccent }),
-    });
-    if (res.ok) {
-      setProject((prev) => ({ ...prev, accent: nextAccent }));
+    if (accentLocked || (accent === nextAccent && accentSaveState === "saved")) return;
+    setAccentSaveState("saving");
+    try {
+      const response = await fetch(`/api/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accent: nextAccent }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const data = await response.json();
+      if (!response.ok || data.project?.id !== project.id || data.project.accent !== nextAccent) {
+        setAccentSaveState("error");
+        return;
+      }
+      setAccent(nextAccent);
+      setAccentSaveState("saved");
+    } catch {
+      setAccentSaveState("error");
     }
   }
 
@@ -756,14 +769,16 @@ export function ProjectWorkbench({
               </Link>
             )}
 
-            <div className="inline-flex rounded-xl border border-cream-border bg-cream-paper p-1">
+            <div role="group" aria-label="发音口音" className="inline-flex rounded-xl border border-cream-border bg-cream-paper p-1">
               {(["US", "UK"] as const).map((acc) => (
                 <button
                   key={acc}
                   type="button"
+                  aria-pressed={accent === acc}
+                  disabled={accentLocked}
                   onClick={() => handleAccentToggle(acc)}
-                  className={`rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
-                    project.accent === acc
+                  className={`rounded-lg px-3 py-1 text-xs font-bold transition-colors disabled:opacity-60 ${
+                    accent === acc
                       ? "bg-forest-green text-white shadow-2xs"
                       : "text-ink-brown hover:bg-cream-card"
                   }`}
@@ -772,6 +787,10 @@ export function ProjectWorkbench({
                 </button>
               ))}
             </div>
+            {accentSaveState === "saving" && <span role="status" className="text-xs text-misty-gray">正在保存口音…</span>}
+            {accentSaveState === "error" && (
+              <span role="alert" className="text-xs text-coral-red">口音保存未确认，请重新选择口音后再学习或导出。</span>
+            )}
 
             <div className="rounded-xl border border-forest-green/15 bg-forest-green-soft px-3 py-1.5 text-xs font-bold text-forest-green">
               IPA 校验 {verifiedCount}/{cards.length}
@@ -987,7 +1006,7 @@ export function ProjectWorkbench({
         <div className="space-y-6">
           {!savedCardsReady ? (
             <p role="status" className="rounded-3xl border border-cream-border bg-cream-card p-5 text-sm text-acorn-brown">
-              {pendingCount ? "请先保存或放弃词卡修改" : "正在更新词表"}，完成后即可打印、分享和合成配音。
+              {pendingCount ? "请先保存或放弃词卡修改" : accentSaveState !== "saved" ? "请先确认口音保存成功" : "正在更新词表"}，完成后即可打印、分享和合成配音。
             </p>
           ) : cards.length === 0 ? (
             <div className="rounded-3xl border border-cream-border bg-cream-card py-12 text-center text-sm text-misty-gray">
@@ -996,6 +1015,8 @@ export function ProjectWorkbench({
           ) : (
             <>
               <GrowthExportPanel
+                exportingKey={exportingKey}
+                setExportingKey={setExportingKey}
                 projectId={project.id}
                 learningProfile={project.learningProfile}
                 title={project.title}

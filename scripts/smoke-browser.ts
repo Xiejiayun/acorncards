@@ -36,6 +36,9 @@ async function checkStudio(page: Page, projectId: string) {
   const listen = page.getByRole("button", { name: /^试听 / });
   const steps = page.getByRole("group", { name: "工坊步骤" }).getByRole("button");
   assert.equal(await steps.count(), 4);
+  const accents = page.getByRole("group", { name: "发音口音" });
+  assert.equal(await accents.getByRole("button", { pressed: true }).count(), 1);
+  assert.equal(await accents.getByRole("button", { pressed: false }).count(), 1);
   for (const width of [320, 375, 640, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     for (const large of [false, true]) {
