@@ -30,6 +30,35 @@ export interface CoverCardCanvasProps {
   variant?: "xhs" | "preview";
 }
 
+function titleSize(text: string, maximum: number) {
+  const units = Array.from(text).reduce((total, character) => total + (/[ -~]/.test(character) ? 0.6 : 1), 0);
+  const twoLineWidth = 2 * 500;
+  return Math.max(18, Math.min(maximum, Math.floor(twoLineWidth / Math.max(1, units))));
+}
+
+function CoverSheet({ variant, side, style, children }: {
+  variant: "xhs" | "preview";
+  side: "cover" | "tail";
+  style: React.CSSProperties;
+  children: React.ReactNode;
+}) {
+  const dimensions = variant === "xhs" ? { width: 621, height: 828 } : { width: "100%", aspectRatio: "3 / 4" };
+  const sheet = (
+    <article
+      data-cover-card={side}
+      style={{ ...dimensions, ...style }}
+      className={`relative flex flex-col justify-between overflow-hidden text-[16px] select-none [overflow-wrap:anywhere] ${
+        side === "cover" ? "p-7" : "items-center p-9 text-center"
+      }`}
+    >
+      {children}
+    </article>
+  );
+  return variant === "preview" ? (
+    <div className="cover-card-preview overflow-hidden rounded-[28px] border border-cream-border shadow-md">{sheet}</div>
+  ) : sheet;
+}
+
 export function CoverCardCanvas({
   title,
   topic,
@@ -43,59 +72,44 @@ export function CoverCardCanvas({
 }: CoverCardCanvasProps) {
   const cfg = normalizeCardDesign(design);
   const palette = getCardPalette(cfg.palette);
-  const isXhs = variant === "xhs";
   const featured = [
     ...cards.filter((c) => Boolean(c.imageUrl)),
     ...cards.filter((c) => !c.imageUrl),
   ].slice(0, 4);
 
-  const containerStyle: React.CSSProperties = isXhs
-    ? { width: "621px", height: "828px" }
-    : { width: "100%", aspectRatio: "3 / 4" };
-
   return (
-    <article
+    <CoverSheet
+      side="cover"
+      variant={variant}
       style={{
-        ...containerStyle,
         backgroundColor: palette.paper,
         backgroundImage: `radial-gradient(circle at 20% 15%, ${palette.cardBg} 0%, transparent 55%), radial-gradient(circle at 85% 85%, ${palette.secondarySoft} 0%, transparent 55%)`,
         color: palette.ink,
       }}
-      className={`relative flex flex-col justify-between overflow-hidden select-none ${
-        isXhs ? "p-7" : "rounded-[28px] border border-[#E5D6BE] p-5 shadow-md"
-      }`}
     >
       {/* Double editorial storybook border */}
       <div
         aria-hidden="true"
         style={{ borderColor: `${palette.primary}45` }}
-        className={`pointer-events-none absolute border-2 ${
-          isXhs ? "inset-3.5 rounded-[30px]" : "inset-2.5 rounded-[20px]"
-        }`}
+        className="pointer-events-none absolute inset-3.5 rounded-[30px] border-2"
       />
       <div
         aria-hidden="true"
         style={{ borderColor: palette.border }}
-        className={`pointer-events-none absolute border border-dashed ${
-          isXhs ? "inset-5 rounded-[24px]" : "inset-3.5 rounded-[16px]"
-        }`}
+        className="pointer-events-none absolute inset-5 rounded-[24px] border border-dashed"
       />
 
       <BotanicalCorner
         color={palette.secondary}
         accent={palette.border}
-        className={`pointer-events-none absolute ${
-          isXhs ? "top-4 left-4 h-16 w-16" : "top-3 left-3 h-10 w-10"
-        }`}
+        className="pointer-events-none absolute top-4 left-4 h-16 w-16"
       />
       <BotanicalCorner
         color={palette.secondary}
         accent={palette.border}
         flipX
         flipY
-        className={`pointer-events-none absolute ${
-          isXhs ? "right-4 bottom-4 h-16 w-16" : "right-3 bottom-3 h-10 w-10"
-        }`}
+        className="pointer-events-none absolute right-4 bottom-4 h-16 w-16"
       />
 
       {/* Top Ribbon */}
@@ -105,11 +119,9 @@ export function CoverCardCanvas({
             backgroundColor: palette.primary,
             color: "#FFFFFF",
           }}
-          className={`inline-flex items-center gap-1.5 rounded-full font-bold shadow-xs ${
-            isXhs ? "px-4 py-1.5 text-[14px]" : "px-3 py-1 text-[10.5px]"
-          }`}
+          className="inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[14px] font-bold shadow-xs"
         >
-          <AcornIcon className={isXhs ? "h-4 w-4" : "h-3 w-3"} />
+          <AcornIcon className="h-4 w-4" />
           {ageTag}
         </span>
 
@@ -118,9 +130,7 @@ export function CoverCardCanvas({
             backgroundColor: palette.vowel,
             color: "#FFFFFF",
           }}
-          className={`font-phonics rounded-full font-bold shadow-xs ${
-            isXhs ? "px-4 py-1.5 text-[14px]" : "px-3 py-1 text-[10.5px]"
-          }`}
+          className="font-phonics rounded-full px-4 py-1.5 text-[14px] font-bold shadow-xs"
         >
           {totalCards} 张词卡
         </span>
@@ -131,46 +141,36 @@ export function CoverCardCanvas({
         <div className="inline-flex items-center gap-1.5">
           <StorybookSparkle
             color="#E09F48"
-            className={isXhs ? "h-5 w-5" : "h-3.5 w-3.5"}
+            className="h-5 w-5"
           />
           <span
             style={{ color: palette.secondary }}
-            className={`font-phonics font-bold uppercase tracking-[0.18em] ${
-              isXhs ? "text-[13px]" : "text-[9.5px]"
-            }`}
+            className="font-phonics text-[13px] font-bold uppercase tracking-[0.18em]"
           >
             ACORNCARDS · LEARN YOUR WAY
           </span>
           <StorybookSparkle
             color="#E09F48"
-            className={isXhs ? "h-5 w-5" : "h-3.5 w-3.5"}
+            className="h-5 w-5"
           />
         </div>
 
         <h1
-          style={{ color: palette.primary }}
-          className={`mt-1.5 font-extrabold tracking-tight leading-tight ${
-            isXhs ? "text-[42px]" : "text-[24px]"
-          }`}
+          style={{ color: palette.primary, fontSize: titleSize(title, 42) }}
+          className="mt-1.5 font-extrabold tracking-tight leading-tight text-balance"
         >
           {title}
         </h1>
         <p
           style={{ color: palette.ink }}
-          className={`mt-1.5 font-medium opacity-80 ${
-            isXhs ? "text-[18px]" : "text-[11px]"
-          }`}
+          className="mt-1.5 text-[18px] font-medium opacity-80"
         >
           {topic} · {accent === "UK" ? "英式" : "美式"}发音
         </p>
       </div>
 
       {/* 2x2 Real Illustration Collage */}
-      <div
-        className={`relative z-10 grid grid-cols-2 px-3 ${
-          isXhs ? "gap-4" : "gap-2.5"
-        }`}
-      >
+      <div className="relative z-10 grid min-h-0 auto-rows-fr grid-cols-2 gap-4 px-3">
         {featured.map((item, idx) => (
           <div
             key={item.id}
@@ -179,15 +179,9 @@ export function CoverCardCanvas({
               backgroundColor: palette.cardBg,
               transform: `rotate(${idx % 2 === 0 ? "-1.5deg" : "1.5deg"})`,
             }}
-            className={`flex flex-col items-center justify-between border-2 shadow-[0_8px_18px_rgba(107,78,61,0.1)] ${
-              isXhs ? "rounded-3xl p-3" : "rounded-2xl p-2"
-            }`}
+            className="flex min-h-0 flex-col items-center justify-between rounded-3xl border-2 p-3 shadow-[0_8px_18px_rgba(107,78,61,0.1)]"
           >
-            <div
-              className={`flex w-full items-center justify-center rounded-2xl bg-[#FAF3E2] ${
-                isXhs ? "h-[145px] p-2" : "h-[78px] p-1"
-              }`}
-            >
+            <div className="flex h-[145px] min-h-0 w-full items-center justify-center rounded-2xl bg-[#FAF3E2] p-2">
               {item.imageUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -203,14 +197,10 @@ export function CoverCardCanvas({
                   }}
                 />
               ) : (
-                <AcornIcon className={isXhs ? "h-12 w-12" : "h-7 w-7"} />
+                <AcornIcon className="h-12 max-h-full w-12" />
               )}
             </div>
-            <div
-              className={`mt-1.5 flex items-baseline gap-1.5 ${
-                isXhs ? "text-[17px]" : "text-[10.5px]"
-              }`}
-            >
+            <div className="mt-1.5 flex max-w-full shrink-0 items-baseline gap-1.5 text-center text-[17px]">
               <span
                 style={{ color: palette.primary }}
                 className="font-phonics font-bold"
@@ -228,11 +218,7 @@ export function CoverCardCanvas({
       </div>
 
       {/* Selling Points Strip */}
-      <div
-        className={`relative z-10 flex flex-wrap items-center justify-center gap-2 px-2 ${
-          isXhs ? "text-[13.5px]" : "text-[9.5px]"
-        }`}
-      >
+      <div className="relative z-10 flex flex-wrap items-center justify-center gap-2 px-2 text-[13.5px]">
         {["词汇积累", "语境练习", "自主复习", "按需打印"].map(
           (feat) => (
             <span
@@ -241,9 +227,7 @@ export function CoverCardCanvas({
                 backgroundColor: palette.secondarySoft,
                 color: palette.secondary,
               }}
-              className={`rounded-full font-bold ${
-                isXhs ? "px-3.5 py-1" : "px-2 py-0.5"
-              }`}
+              className="rounded-full px-3.5 py-1 font-bold"
             >
               {feat}
             </span>
@@ -252,9 +236,9 @@ export function CoverCardCanvas({
       </div>
 
       {cfg.showWatermark && <footer className="relative z-10 flex justify-center">
-        <AcornEmblem watermarkText={watermarkText} compact={!isXhs} />
+        <AcornEmblem watermarkText={watermarkText} />
       </footer>}
-    </article>
+    </CoverSheet>
   );
 }
 
@@ -275,56 +259,42 @@ export function TailCardCanvas({
 }) {
   const cfg = normalizeCardDesign(design);
   const palette = getCardPalette(cfg.palette);
-  const isXhs = variant === "xhs";
-
-  const containerStyle: React.CSSProperties = isXhs
-    ? { width: "621px", height: "828px" }
-    : { width: "100%", aspectRatio: "3 / 4" };
+  const heading = `用好这套《${title}》`;
 
   return (
-    <article
+    <CoverSheet
+      side="tail"
+      variant={variant}
       style={{
-        ...containerStyle,
         backgroundColor: palette.paper,
         backgroundImage: `radial-gradient(circle at 50% 35%, ${palette.cardBg} 0%, transparent 65%)`,
         color: palette.ink,
       }}
-      className={`relative flex flex-col items-center justify-between overflow-hidden text-center select-none ${
-        isXhs ? "p-9" : "rounded-[28px] border border-[#E5D6BE] p-5 shadow-md"
-      }`}
     >
       <div
         aria-hidden="true"
         style={{ borderColor: `${palette.primary}40` }}
-        className={`pointer-events-none absolute border-2 border-dashed ${
-          isXhs ? "inset-4 rounded-[30px]" : "inset-2.5 rounded-[20px]"
-        }`}
+        className="pointer-events-none absolute inset-4 rounded-[30px] border-2 border-dashed"
       />
 
-      <div className="relative z-10 mt-2 flex flex-col items-center">
+      <div className="relative z-10 mt-2 flex max-w-full flex-col items-center">
         <span
           style={{ backgroundColor: palette.secondarySoft }}
-          className={`flex items-center justify-center rounded-full shadow-xs ${
-            isXhs ? "h-20 w-20" : "h-12 w-12"
-          }`}
+          className="flex h-20 w-20 items-center justify-center rounded-full shadow-xs"
         >
-          <AcornIcon className={isXhs ? "h-12 w-12" : "h-7 w-7"} />
+          <AcornIcon className="h-12 w-12" />
         </span>
         <p
           style={{ color: palette.secondary }}
-          className={`mt-3 font-phonics font-bold uppercase tracking-[0.2em] ${
-            isXhs ? "text-[13px]" : "text-[9px]"
-          }`}
+          className="mt-3 font-phonics text-[13px] font-bold uppercase tracking-[0.2em]"
         >
           YOUR LEARNING ROUTINE · 学习小计划
         </p>
         <h2
-          style={{ color: palette.primary }}
-          className={`mt-2 font-extrabold leading-snug ${
-            isXhs ? "text-[34px]" : "text-[20px]"
-          }`}
+          style={{ color: palette.primary, fontSize: titleSize(heading, 34) }}
+          className="mt-2 font-extrabold leading-snug text-balance"
         >
-          用好这套《{title}》
+          {heading}
         </h2>
       </div>
 
@@ -334,13 +304,11 @@ export function TailCardCanvas({
           borderColor: palette.border,
           backgroundColor: palette.cardBg,
         }}
-        className={`relative z-10 w-full border-2 text-left shadow-sm ${
-          isXhs ? "rounded-3xl p-6 space-y-3" : "rounded-2xl p-3.5 space-y-1.5"
-        }`}
+        className="relative z-10 w-full space-y-3 rounded-3xl border-2 p-6 text-left shadow-sm"
       >
         <p
           style={{ color: palette.primary }}
-          className={`font-bold ${isXhs ? "text-[18px]" : "text-[11.5px]"}`}
+          className="text-[18px] font-bold"
         >
           用这 {totalCards} 张词卡，练习四件小事：
         </p>
@@ -350,10 +318,7 @@ export function TailCardCanvas({
           "③ 用一用：结合自己的生活，造一句新句子。",
           "④ 记一记：收藏不熟悉的词，换一天再复习。",
         ].map((line) => (
-          <p
-            key={line}
-            className={`font-medium ${isXhs ? "text-[16px]" : "text-[10px]"}`}
-          >
+          <p key={line} className="text-[16px] font-medium">
             {line}
           </p>
         ))}
@@ -365,21 +330,19 @@ export function TailCardCanvas({
           backgroundColor: palette.vowel,
           color: "#FFFFFF",
         }}
-        className={`relative z-10 w-full shadow-md ${
-          isXhs ? "rounded-2xl px-6 py-4" : "rounded-xl px-4 py-2.5"
-        }`}
+        className="relative z-10 w-full rounded-2xl px-6 py-4 shadow-md"
       >
-        <p className={`font-extrabold ${isXhs ? "text-[22px]" : "text-[13px]"}`}>
+        <p className="text-[22px] font-extrabold">
           每天一点，积累自己的英语
         </p>
-        <p className={`mt-1 opacity-95 ${isXhs ? "text-[16px]" : "text-[10px]"}`}>
+        <p className="mt-1 text-[16px] opacity-95">
           {topic} · 按自己的节奏学习
         </p>
       </div>
 
-      {cfg.showWatermark && <footer className="relative z-10">
-        <AcornEmblem watermarkText={watermarkText} compact={!isXhs} />
+      {cfg.showWatermark && <footer className="relative z-10 max-w-full">
+        <AcornEmblem watermarkText={watermarkText} />
       </footer>}
-    </article>
+    </CoverSheet>
   );
 }

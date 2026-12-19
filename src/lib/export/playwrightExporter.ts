@@ -490,7 +490,7 @@ export async function exportProjectCoverAndTail(params: {
 
   const effectiveDesignQuery = await getEffectiveDesignQuery(project, params);
   const fingerprint = computeExportFingerprint({
-    v: 3,
+    v: 4,
     format: "cover_png",
     title: project.title,
     topic: project.topic,
