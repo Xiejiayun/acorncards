@@ -34,6 +34,12 @@ describe("TTS Provider & Content-Hash Cache", () => {
     expect(k1).toHaveLength(16);
   });
 
+  it.each(["text/html", "application/json; charset=utf-8"])("rejects a 200 %s response instead of storing it as audio", async (contentType) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("not audio", { headers: { "Content-Type": contentType } })));
+    const provider = new OpenAICompatibleTTSProvider({ baseUrl: "https://relay.example.com/v1", apiKey: "test-key" });
+    await expect(provider.synthesize({ text: "apple", accent: "US", voiceId: "nova" })).rejects.toThrow("未返回音频");
+  });
+
   it("synthesizes MP3 audio bytes via OpenAI-compatible /audio/speech", async () => {
     const fakeMp3 = Buffer.from("ID3-mock-mp3-payload");
     const mockFetch = vi.fn().mockResolvedValue(

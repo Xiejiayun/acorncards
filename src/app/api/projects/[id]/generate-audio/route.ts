@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import fs from "node:fs";
 import path from "node:path";
 import { prisma } from "@/lib/db/prisma";
 import { getAppSettings } from "@/lib/ai/settings";
 import {
   computeTtsCacheKey,
   createTTSProvider,
+  hasAudioFile,
   saveAudioAssetFile,
 } from "@/lib/ai/tts";
 import { DATA_DIR, getProjectAssetsDir } from "@/lib/paths";
@@ -76,14 +76,18 @@ export async function POST(
 
         try {
           let relativePath: string;
-          let durationMs = 1200;
+          let durationMs: number;
+          const existing = card.audios.find(
+            (audio) => audio.kind === track.kind && audio.accent === accent
+          );
+          const cached = hasAudioFile(expectedPath);
 
-          if (fs.existsSync(expectedPath)) {
+          if (cached) {
             relativePath = path
               .relative(DATA_DIR, expectedPath)
               .split(path.sep)
               .join("/");
-            cachedHits += 1;
+            durationMs = existing?.filePath === relativePath ? existing.durationMs : 0;
           } else {
             const synth = await ttsProvider.synthesize(req);
             relativePath = saveAudioAssetFile({
@@ -92,12 +96,8 @@ export async function POST(
               buffer: synth.audioBuffer,
             });
             durationMs = synth.durationMs;
-            generated += 1;
           }
 
-          const existing = card.audios.find(
-            (a) => a.kind === track.kind && a.accent === accent
-          );
           if (existing) {
             await prisma.audioAsset.update({
               where: { id: existing.id },
@@ -115,6 +115,8 @@ export async function POST(
               },
             });
           }
+          if (cached) cachedHits += 1;
+          else generated += 1;
         } catch (err) {
           errors.push({
             word: `${card.word} (${track.kind})`,
@@ -124,11 +126,14 @@ export async function POST(
       }
     }
 
-    return NextResponse.json({
-      generated,
-      cachedHits,
-      errors,
-    });
+    const report = { generated, cachedHits, errors };
+    if (errors.length && generated + cachedHits === 0) {
+      return NextResponse.json({
+        ...report,
+        error: `离线 MP3 配音失败：${errors.length} 条音频均未保存。请检查配音接口和本地存储后重试。`,
+      }, { status: 500 });
+    }
+    return NextResponse.json(report);
   } catch (error) {
     console.error("POST /api/projects/[id]/generate-audio error:", error);
     return NextResponse.json(

@@ -47,6 +47,10 @@ export class OpenAICompatibleTTSProvider implements TTSProvider {
       );
     }
 
+    const contentType = response.headers.get("content-type") ?? "";
+    if (/^(text\/|application\/json)/i.test(contentType)) {
+      throw new Error("配音接口未返回音频文件");
+    }
     const buffer = Buffer.from(await response.arrayBuffer());
     const estimatedDurationMs = Math.max(
       900,
@@ -74,15 +78,21 @@ export function createTTSProvider(
   });
 }
 
+export function hasAudioFile(filePath: string): boolean {
+  const stats = fs.statSync(filePath, { throwIfNoEntry: false });
+  return Boolean(stats?.isFile() && stats.size > 0);
+}
+
 export function saveAudioAssetFile(params: {
   projectSlug: string;
   cacheKey: string;
   buffer: Buffer;
 }): string {
+  if (!params.buffer.length) throw new Error("配音接口返回了空音频");
   const audioDir = path.join(getProjectAssetsDir(params.projectSlug), "audio");
   ensureDir(audioDir);
   const fullPath = path.join(audioDir, `${params.cacheKey}.mp3`);
-  if (!fs.existsSync(fullPath)) {
+  if (!hasAudioFile(fullPath)) {
     fs.writeFileSync(fullPath, params.buffer);
   }
   return path.relative(DATA_DIR, fullPath).split(path.sep).join("/");
