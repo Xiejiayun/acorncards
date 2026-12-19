@@ -101,6 +101,8 @@ npx tsx scripts/benchmark-dashboard.ts
 
 ## 文档
 
+- [审核记录：已解决问题与验证结果](docs/audit-resolved.md)
+- [审核记录：遗留事项、使用限制与复查方法](docs/audit-remaining.md)
 - [学习场景及数据库升级](docs/learning-profiles.md)
 - [性能测量](docs/performance.md)
 - [最初的设计方案](docs/design_and_implementation_plan.md)
