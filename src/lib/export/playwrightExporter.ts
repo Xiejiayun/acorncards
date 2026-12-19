@@ -4,7 +4,8 @@ import path from "node:path";
 import type { Page } from "playwright";
 import { prisma } from "@/lib/db/prisma";
 import { DATA_DIR, ensureDir, getProjectExportsDir } from "@/lib/paths";
-import { getAssetPublicUrl } from "@/lib/storage/assets";
+import { getAssetPublicUrl, resolveSafeDataPath } from "@/lib/storage/assets";
+import { cardAudioTracks, hasAudioFile } from "@/lib/ai/tts";
 import {
   getSharedBrowser,
   launchHeadlessBrowser,
@@ -844,15 +845,18 @@ export async function exportProjectFullBundleZip(params: {
     })),
   ];
 
-  for (const card of project.cards) {
-    for (const audio of card.audios) {
-      const abs = path.join(DATA_DIR, ...audio.filePath.split("/"));
-      if (fs.existsSync(abs)) {
-        diskTasks.push({
-          zipName: `04-磨耳朵配音音频/${sanitizeFilename(card.word)}-${audio.kind}.mp3`,
-          absPath: abs,
-        });
-      }
+  for (const [index, card] of project.cards.entries()) {
+    if (!card.audios.length) continue;
+    const prefix = `${String(index + 1).padStart(2, "0")}-${sanitizeFilename(card.word)}`;
+    for (const { kind, request, cacheKey } of cardAudioTracks(card, project.accent)) {
+      const audio = card.audios.find((asset) =>
+        asset.kind === kind && asset.accent === request.accent && asset.voiceId === request.voiceId &&
+        path.posix.basename(asset.filePath) === `${cacheKey}.mp3`
+      );
+      if (!audio) continue;
+      const absPath = resolveSafeDataPath(audio.filePath.split("/"));
+      if (!absPath || !hasAudioFile(absPath)) continue;
+      diskTasks.push({ zipName: `04-磨耳朵配音音频/${prefix}-${request.accent}-${kind}.mp3`, absPath });
     }
   }
 

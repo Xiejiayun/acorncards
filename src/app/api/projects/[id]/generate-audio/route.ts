@@ -3,7 +3,7 @@ import path from "node:path";
 import { prisma } from "@/lib/db/prisma";
 import { getAppSettings } from "@/lib/ai/settings";
 import {
-  computeTtsCacheKey,
+  cardAudioTracks,
   createTTSProvider,
   hasAudioFile,
   saveAudioAssetFile,
@@ -45,29 +45,13 @@ export async function POST(
       );
     }
 
-    const accent: "US" | "UK" = project.accent === "UK" ? "UK" : "US";
-    const voiceId = accent === "UK" ? "fable" : "nova";
-
     let generated = 0;
     let cachedHits = 0;
     const errors: Array<{ word: string; error: string }> = [];
 
     for (const card of project.cards) {
-      const tracks: Array<{
-        kind: "word_slow" | "word_normal" | "example";
-        text: string;
-        rate: string;
-      }> = [
-        { kind: "word_normal", text: card.word, rate: "0%" },
-        { kind: "word_slow", text: card.word, rate: "-25%" },
-      ];
-      if (card.exampleEn.trim()) {
-        tracks.push({ kind: "example", text: card.exampleEn, rate: "-15%" });
-      }
-
-      for (const track of tracks) {
-        const req = { text: track.text, accent, voiceId, rate: track.rate };
-        const cacheKey = computeTtsCacheKey(req);
+      for (const { kind, request, cacheKey } of cardAudioTracks(card, project.accent)) {
+        const { accent, voiceId } = request;
         const expectedPath = path.join(
           getProjectAssetsDir(project.slug),
           "audio",
@@ -78,7 +62,7 @@ export async function POST(
           let relativePath: string;
           let durationMs: number;
           const existing = card.audios.find(
-            (audio) => audio.kind === track.kind && audio.accent === accent
+            (audio) => audio.kind === kind && audio.accent === accent
           );
           const cached = hasAudioFile(expectedPath);
 
@@ -89,7 +73,7 @@ export async function POST(
               .join("/");
             durationMs = existing?.filePath === relativePath ? existing.durationMs : 0;
           } else {
-            const synth = await ttsProvider.synthesize(req);
+            const synth = await ttsProvider.synthesize(request);
             relativePath = saveAudioAssetFile({
               projectSlug: project.slug,
               cacheKey,
@@ -107,7 +91,7 @@ export async function POST(
             await prisma.audioAsset.create({
               data: {
                 cardItemId: card.id,
-                kind: track.kind,
+                kind,
                 accent,
                 voiceId,
                 filePath: relativePath,
@@ -119,7 +103,7 @@ export async function POST(
           else generated += 1;
         } catch (err) {
           errors.push({
-            word: `${card.word} (${track.kind})`,
+            word: `${card.word} (${kind})`,
             error: err instanceof Error ? err.message : String(err),
           });
         }
