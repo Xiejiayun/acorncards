@@ -45,6 +45,7 @@ import {
 
 export interface CardDesignStudioProps {
   cards: WordCardData[];
+  showOriginal: boolean;
   topic: string;
   accent: "US" | "UK";
   watermarkText: string;
@@ -57,6 +58,7 @@ type StudioViewMode = "candidates" | "custom" | "compare";
 
 export function CardDesignStudio({
   cards,
+  showOriginal,
   topic,
   accent,
   watermarkText,
@@ -287,7 +289,7 @@ export function CardDesignStudio({
               </button>
             ))}
           </div>
-          <a
+          {showOriginal && <a
             href={`/render/xhs/${activeCard.id}?${queryString}`}
             target="_blank"
             rel="noreferrer"
@@ -295,7 +297,7 @@ export function CardDesignStudio({
           >
             1242×1656 原画
             <ExternalLink className="h-3 w-3" />
-          </a>
+          </a>}
         </div>
       </div>
 

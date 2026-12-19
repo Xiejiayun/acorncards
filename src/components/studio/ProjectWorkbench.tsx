@@ -99,6 +99,8 @@ export function ProjectWorkbench({
     applyCardDraft(card, drafts[card.id])
   ), [savedCards, drafts]);
   const pendingCount = Object.keys(drafts).length;
+  const pendingIndex = pendingCount ? cards.findIndex((card) => drafts[card.id]) : -1;
+  const pendingCard = cards[pendingIndex];
   const [activeTab, setActiveTab] = useState<StudioTab>(
     initialProject.cards.length === 0 ? "vocab" : "design"
   );
@@ -126,6 +128,8 @@ export function ProjectWorkbench({
   const [batchConcurrency, setBatchConcurrency] = useState<1 | 2 | 3>(1);
   const [startingBatch, setStartingBatch] = useState(false);
   const [generatingAudio, setGeneratingAudio] = useState(false);
+  const updatingCards = savingCardIds.size > 0 || addingWord || reordering || !!deletingCardId || generating;
+  const savedCardsReady = !pendingCount && !updatingCards;
   const cardWorkPending = addingWord || reordering || savingCardIds.size > 0 || !!generatingCardId ||
     !!uploadingCardId || startingBatch || !!(batchJob && !batchJob.done) || generatingAudio;
   const [showFullDeckGallery, setShowFullDeckGallery] = useState(false);
@@ -163,6 +167,27 @@ export function ProjectWorkbench({
     () => designConfigToQueryString(cardDesign),
     [cardDesign]
   );
+
+  useEffect(() => {
+    if (!pendingCount) return;
+    function warnBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    function confirmNavigation(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a") : null;
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self") ||
+          link.origin !== location.origin || link.pathname === location.pathname) return;
+      if (!window.confirm(`有 ${pendingCount} 张词卡尚未保存，离开会丢失修改。确定离开？`)) event.preventDefault();
+    }
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    document.addEventListener("click", confirmNavigation, true);
+    return () => {
+      window.removeEventListener("beforeunload", warnBeforeUnload);
+      document.removeEventListener("click", confirmNavigation, true);
+    };
+  }, [pendingCount]);
 
   useEffect(() => {
     if (!batchJob || batchJob.done || batchPaused) return;
@@ -476,6 +501,14 @@ export function ProjectWorkbench({
     setDrafts((prev) => ({ ...prev, [cardId]: { ...prev[cardId], ...patch } }));
   }
 
+  function clearDraft(cardId: string) {
+    setDrafts((previous) => {
+      const next = { ...previous };
+      delete next[cardId];
+      return next;
+    });
+  }
+
   async function handleSaveCard(
     card: WorkbenchCard,
     extra?: { reverifyIpa?: boolean; autoSplitPhonics?: boolean }
@@ -558,11 +591,7 @@ export function ProjectWorkbench({
         return;
       }
       setSavedCards((prev) => prev.filter((card) => card.id !== cardId));
-      setDrafts((prev) => {
-        const next = { ...prev };
-        delete next[cardId];
-        return next;
-      });
+      clearDraft(cardId);
       setBanner({ tone: "success", text: `已删除词卡「${saved.word}」。` });
     } catch {
       setBanner({ tone: "error", text: "无法确认删除结果，修改已保留，请检查连接后重试。" });
@@ -717,7 +746,7 @@ export function ProjectWorkbench({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {cards.length > 0 && designSaveState !== "saved" && <span role="status" className="text-xs text-misty-gray">{designSaveState === "saving" ? "样式保存中，保存后即可开始学习…" : "请先重新保存样式，再开始学习。"}</span>}
-            {cards.length > 0 && designSaveState === "saved" && (
+            {cards.length > 0 && savedCardsReady && designSaveState === "saved" && (
               <Link
                 href={`/projects/${project.id}/play`}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-coral-red px-4 py-2 text-xs font-bold text-white shadow-sm transition-all hover:opacity-95 active:scale-[0.98]"
@@ -785,10 +814,26 @@ export function ProjectWorkbench({
           })}
         </div>
 
-        {pendingCount > 0 && (
-          <p role="status" className="mt-4 text-sm font-semibold text-acorn-brown">
-            {pendingCount} 张词卡有未保存的修改。请在「词表与拼读」中保存后再学习、导出或离开。
-          </p>
+        {pendingCard && (
+          <div className="mt-4 space-y-2 text-sm font-semibold text-acorn-brown">
+            <p role="status" className="[overflow-wrap:anywhere]">
+              {pendingCount} 张词卡有未保存的修改。请先处理第 {pendingIndex + 1} 张「{pendingCard.word || savedCards[pendingIndex].word}」，再学习、导出或离开。
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={updatingCards} onClick={() => handleSaveCard(pendingCard)}
+                className="rounded-xl bg-acorn-brown px-3 py-2 text-xs text-white disabled:opacity-60">
+                保存第 {pendingIndex + 1} 张修改
+              </button>
+              <button type="button" disabled={updatingCards} onClick={() => {
+                if (window.confirm(`放弃第 ${pendingIndex + 1} 张词卡的未保存修改？此操作无法撤销。`)) {
+                  clearDraft(pendingCard.id);
+                  setBanner(null);
+                }
+              }} className="rounded-xl border border-cream-border px-3 py-2 text-xs disabled:opacity-60">
+                放弃第 {pendingIndex + 1} 张修改
+              </button>
+            </div>
+          </div>
         )}
         {banner && (
           <div
@@ -878,6 +923,7 @@ export function ProjectWorkbench({
               </div>
               <CardDesignStudio
                 cards={mappedCanvasCards}
+                showOriginal={savedCardsReady}
                 topic={project.topic}
                 accent={accent}
                 watermarkText={project.watermarkText}
@@ -916,7 +962,7 @@ export function ProjectWorkbench({
                           <span className="font-phonics font-bold text-ink-brown">
                             #{idx + 1} {card.word}
                           </span>
-                          <a
+                          {savedCardsReady && <a
                             href={`/render/xhs/${card.id}?${designQueryString}`}
                             target="_blank"
                             rel="noreferrer"
@@ -924,7 +970,7 @@ export function ProjectWorkbench({
                           >
                             原画
                             <ExternalLink className="h-3 w-3" />
-                          </a>
+                          </a>}
                         </div>
                       </div>
                     ))}
@@ -939,7 +985,11 @@ export function ProjectWorkbench({
 
       {activeTab === "export" && (
         <div className="space-y-6">
-          {cards.length === 0 ? (
+          {!savedCardsReady ? (
+            <p role="status" className="rounded-3xl border border-cream-border bg-cream-card p-5 text-sm text-acorn-brown">
+              {pendingCount ? "请先保存或放弃词卡修改" : "正在更新词表"}，完成后即可打印、分享和合成配音。
+            </p>
+          ) : cards.length === 0 ? (
             <div className="rounded-3xl border border-cream-border bg-cream-card py-12 text-center text-sm text-misty-gray">
               请先在「词表与拼读」生成词条后再导出成品资料包。
             </div>
