@@ -80,8 +80,7 @@ export async function POST(request: Request) {
         cardTemplate: effectiveTemplate,
         slug,
         accent: parsed.data.accent ?? settings.defaultAccent,
-        watermarkText:
-          parsed.data.watermarkText?.trim() || settings.defaultWatermark,
+        watermarkText: parsed.data.watermarkText ?? settings.defaultWatermark,
         stylePresetId,
       },
       include: {

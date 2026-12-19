@@ -3,15 +3,18 @@
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Sparkles } from "lucide-react";
-import { DEFAULT_WATERMARK_TEXT } from "@/lib/theme/tokens";
 import type { CardDesignConfig } from "@/lib/theme/cardTemplates";
 import { LEARNING_PROFILES, type LearningProfileId } from "@/lib/vocab/learningProfiles";
 
 export function CreateProjectForm({
+  defaultAccent,
+  defaultWatermark,
   initialProfile = "preschool",
   initialCardDesign,
   selectedCandidateName,
 }: {
+  defaultAccent: "US" | "UK";
+  defaultWatermark: string;
   initialProfile?: LearningProfileId;
   initialCardDesign?: CardDesignConfig;
   selectedCandidateName?: string;
@@ -22,8 +25,8 @@ export function CreateProjectForm({
   const [learningProfile, setLearningProfile] = useState<LearningProfileId>(initialProfile);
   const [title, setTitle] = useState("");
   const [topic, setTopic] = useState("");
-  const [accent, setAccent] = useState<"US" | "UK">("US");
-  const [watermarkText, setWatermarkText] = useState(DEFAULT_WATERMARK_TEXT);
+  const [accent, setAccent] = useState(defaultAccent);
+  const [watermarkText, setWatermarkText] = useState(defaultWatermark);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

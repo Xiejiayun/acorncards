@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   CheckCircle2,
   ImageIcon,
@@ -33,6 +34,7 @@ export function SettingsForm({
   initialSettings: AppSettingsData;
   initialPresets: StylePresetRow[];
 }) {
+  const router = useRouter();
   const [settings, setSettings] = useState<AppSettingsData>(initialSettings);
   const [presets, setPresets] = useState<StylePresetRow[]>(initialPresets);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -121,6 +123,7 @@ export function SettingsForm({
         throw new Error(data.error || "保存失败");
       }
       setSettings(data.settings);
+      router.refresh();
       setNotice({ tone: "success", text: "模型与工作台默认设置已保存到本地 SQLite。" });
     } catch (err) {
       setNotice({
@@ -491,10 +494,11 @@ export function SettingsForm({
         {/* Default Brand Options */}
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-semibold text-ink-brown">
+            <label htmlFor="default-accent" className="block text-xs font-semibold text-ink-brown">
               默认音标口音
             </label>
             <select
+              id="default-accent"
               value={settings.defaultAccent}
               onChange={(e) =>
                 setSettings((prev) => ({
@@ -509,10 +513,11 @@ export function SettingsForm({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-ink-brown">
+            <label htmlFor="default-watermark" className="block text-xs font-semibold text-ink-brown">
               默认品牌水印
             </label>
             <input
+              id="default-watermark"
               type="text"
               value={settings.defaultWatermark}
               onChange={(e) =>
