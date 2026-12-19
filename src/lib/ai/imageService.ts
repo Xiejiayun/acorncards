@@ -6,7 +6,7 @@ import {
   createImageProvider,
 } from "@/lib/ai/image";
 import { runWithConcurrency } from "@/lib/queue/batchQueue";
-import { saveCardImageFile } from "@/lib/storage/assets";
+import { persistCardImage } from "@/lib/storage/cardImages";
 
 export interface BatchImageJobItem {
   cardId: string;
@@ -80,37 +80,16 @@ export async function generateImageForCard(params: {
     stylePresetId: card.project.stylePresetId,
   });
 
-  const relativePath = saveCardImageFile({
+  return persistCardImage({
     projectSlug: card.project.slug,
     cardId: card.id,
     buffer: result.buffer,
     mimeType: result.mimeType,
+    provider: provider.id,
+    model: result.modelUsed,
+    promptUsed: fullPrompt,
+    imagePrompt: subject,
   });
-
-  const imageAsset = await prisma.imageAsset.create({
-    data: {
-      cardItemId: card.id,
-      filePath: relativePath,
-      provider: provider.id,
-      model: result.modelUsed,
-      promptUsed: fullPrompt,
-    },
-  });
-
-  const updatedCard = await prisma.cardItem.update({
-    where: { id: card.id },
-    data: {
-      imagePrompt: subject,
-      activeImageId: imageAsset.id,
-      status: "ready",
-    },
-    include: {
-      images: { orderBy: { createdAt: "desc" } },
-      audios: true,
-    },
-  });
-
-  return { card: updatedCard, imageAsset };
 }
 
 export async function startBatchImageGeneration(params: {
