@@ -3,7 +3,8 @@ import path from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { prisma, ensureDefaultStylePreset } from "@/lib/db/prisma";
 import { saveProjectDesignConfig } from "@/lib/ai/settings";
-import { DATA_DIR, EXPORTS_DATA_DIR } from "@/lib/paths";
+import { computeTtsCacheKey, saveAudioAssetFile } from "@/lib/ai/tts";
+import { DATA_DIR, EXPORTS_DATA_DIR, PROJECTS_DATA_DIR, ensureDir } from "@/lib/paths";
 
 // Rendering is stubbed here; this suite verifies the real DB + disk cache
 // boundary. Browser/print layout is checked separately in the smoke test.
@@ -31,6 +32,7 @@ vi.mock("@/lib/export/browserPool", () => ({
 import {
   exportProjectA4Pdf,
   exportProjectCoverAndTail,
+  exportProjectFullBundleZip,
   exportProjectWorksheetPdf,
   exportProjectXhsPngs,
 } from "@/lib/export/playwrightExporter";
@@ -45,6 +47,53 @@ describe("export content cache", () => {
       const directory = path.resolve(EXPORTS_DATA_DIR, fixture.slug);
       if (path.dirname(directory) !== path.resolve(EXPORTS_DATA_DIR) || !fixture.slug.startsWith("cache-test-")) {
         throw new Error("Unsafe fixture cleanup path");
+      }
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("bundles only current, nonempty audio and distinguishes repeated words", async () => {
+    const style = await ensureDefaultStylePreset();
+    ensureDir(PROJECTS_DATA_DIR);
+    const directory = fs.mkdtempSync(path.join(PROJECTS_DATA_DIR, "cache-test-audio-"));
+    const slug = path.basename(directory);
+    function track(kind: string, text: string, rate: string, accent: "US" | "UK" = "UK") {
+      const voiceId = accent === "UK" ? "fable" : "nova";
+      const cacheKey = computeTtsCacheKey({ text, accent, voiceId, rate });
+      const buffer = Buffer.from(`ID3-fixture-${accent}-${text}-${rate}`);
+      const filePath = saveAudioAssetFile({ projectSlug: slug, cacheKey, buffer });
+      return { kind, accent, voiceId, filePath };
+    }
+    try {
+      const normal = track("word_normal", "apple", "0%");
+      const empty = track("word_slow", "apple", "-25%");
+      fs.truncateSync(path.join(DATA_DIR, empty.filePath));
+      const project = await prisma.project.create({
+        data: {
+          title: "Audio bundle", slug, topic: "Fruit", accent: "UK", stylePresetId: style.id,
+          cards: { create: [
+            { word: "apple", orderIndex: 0, exampleEn: "New example.", audios: { create: [
+              normal, normal, empty, track("word_normal", "apple", "0%", "US"), track("example", "Old example.", "-15%"),
+            ] } },
+            { word: "apple", orderIndex: 1, exampleEn: "Eat an apple.", audios: { create: [
+              normal, track("example", "Eat an apple.", "-15%"), track("word_slow", "apple", "0%"),
+            ] } },
+            { word: "pear", orderIndex: 2, audios: { create: [normal, track("example", "Removed.", "-15%")] } },
+          ] },
+        },
+      });
+      fixtures.push(project);
+      const bundle = await exportProjectFullBundleZip({ projectId: project.id, baseUrl: "http://cache-test.invalid" });
+      const zip = fs.readFileSync(path.join(DATA_DIR, bundle.files[0].relativePath));
+      const centralDirectory = zip.subarray(zip.readUInt32LE(zip.length - 6), -22).toString("utf8");
+      expect(centralDirectory.match(/04-磨耳朵配音音频\/[^/]+?\.mp3/g)).toEqual([
+        "04-磨耳朵配音音频/01-apple-UK-word_normal.mp3",
+        "04-磨耳朵配音音频/02-apple-UK-word_normal.mp3",
+        "04-磨耳朵配音音频/02-apple-UK-example.mp3",
+      ]);
+    } finally {
+      if (path.dirname(directory) !== PROJECTS_DATA_DIR || !slug.startsWith("cache-test-audio-")) {
+        throw new Error("Unexpected bundle fixture path");
       }
       fs.rmSync(directory, { recursive: true, force: true });
     }

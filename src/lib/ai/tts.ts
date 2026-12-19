@@ -13,6 +13,18 @@ export function computeTtsCacheKey(req: TTSRequest): string {
     .slice(0, 16);
 }
 
+export function cardAudioTracks(card: { word: string; exampleEn: string }, projectAccent: string) {
+  const accent = projectAccent === "UK" ? "UK" : "US";
+  const voiceId = accent === "UK" ? "fable" : "nova";
+  function track(kind: "word_normal" | "word_slow" | "example", text: string, rate: string) {
+    const request: TTSRequest = { text, accent, voiceId, rate };
+    return { kind, request, cacheKey: computeTtsCacheKey(request) };
+  }
+  const tracks = [track("word_normal", card.word, "0%"), track("word_slow", card.word, "-25%")];
+  if (card.exampleEn.trim()) tracks.push(track("example", card.exampleEn, "-15%"));
+  return tracks;
+}
+
 export class OpenAICompatibleTTSProvider implements TTSProvider {
   id = "openai-tts";
   name = "OpenAI Compatible TTS";
