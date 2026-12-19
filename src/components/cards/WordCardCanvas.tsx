@@ -159,13 +159,11 @@ export const WordCardCanvas = React.memo(function WordCardCanvas({
     syllableCount: Math.max(1, card.syllables.length),
   };
 
-  if (isTextCardTemplate(tpl)) {
-    return <TextCardCanvas card={card} topic={topic} accent={accent}
+  const canvas = isTextCardTemplate(tpl) ? (
+    <TextCardCanvas card={card} topic={topic} accent={accent}
       watermarkText={watermarkText} cardIndex={cardIndex} totalCards={totalCards}
-      variant={variant} face={face} activeSyllableIndex={activeSyllableIndex} config={cfg} />;
-  }
-
-  return (
+      variant={variant} face={face} activeSyllableIndex={activeSyllableIndex} config={cfg} />
+  ) : (
     <article
       data-word-card={card.word}
       data-card-template={tpl}
@@ -521,6 +519,7 @@ export const WordCardCanvas = React.memo(function WordCardCanvas({
       )}
     </article>
   );
+  return variant === "preview" ? <div className="word-card-preview">{canvas}</div> : canvas;
 });
 
 function IllustrationPlaceholder({
