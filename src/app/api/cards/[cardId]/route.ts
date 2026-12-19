@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { lookupIpa } from "@/lib/dict/ipaLookup";
@@ -12,8 +13,6 @@ const UpdateCardSchema = z.object({
   word: z.string().trim().min(1).optional(),
   phoneticUS: z.string().optional(),
   phoneticUK: z.string().optional(),
-  ipaVerified: z.boolean().optional(),
-  ipaSource: z.string().optional(),
   syllables: z.array(PhonicsSyllableSchema).optional(),
   meaningZh: z.string().optional(),
   partOfSpeech: z.string().optional(),
@@ -49,29 +48,13 @@ export async function PATCH(
       );
     }
 
-    const data = parsed.data;
-    const nextWord = data.word ?? existing.word;
+    const { syllables, autoSplitPhonics, reverifyIpa, ...fields } = parsed.data;
+    const nextWord = fields.word ?? existing.word;
+    const wordChanged = nextWord.toLowerCase() !== existing.word.toLowerCase();
+    const updatePayload: Prisma.CardItemUpdateInput = { ...fields };
 
-    const updatePayload: Record<string, unknown> = {};
-    if (data.word !== undefined) updatePayload.word = nextWord;
-    if (data.phoneticUS !== undefined) updatePayload.phoneticUS = data.phoneticUS;
-    if (data.phoneticUK !== undefined) updatePayload.phoneticUK = data.phoneticUK;
-    if (data.ipaVerified !== undefined)
-      updatePayload.ipaVerified = data.ipaVerified;
-    if (data.ipaSource !== undefined) updatePayload.ipaSource = data.ipaSource;
-    if (data.meaningZh !== undefined) updatePayload.meaningZh = data.meaningZh;
-    if (data.partOfSpeech !== undefined)
-      updatePayload.partOfSpeech = data.partOfSpeech;
-    if (data.exampleEn !== undefined) updatePayload.exampleEn = data.exampleEn;
-    if (data.exampleZh !== undefined) updatePayload.exampleZh = data.exampleZh;
-    if (data.imagePrompt !== undefined)
-      updatePayload.imagePrompt = data.imagePrompt;
-    if (data.activeImageId !== undefined)
-      updatePayload.activeImageId = data.activeImageId;
-    if (data.status !== undefined) updatePayload.status = data.status;
-
-    if (data.syllables !== undefined) {
-      const check = validatePhonicsMatch(nextWord, data.syllables);
+    if (syllables !== undefined) {
+      const check = validatePhonicsMatch(nextWord, syllables);
       if (!check.valid) {
         return NextResponse.json(
           {
@@ -80,18 +63,22 @@ export async function PATCH(
           { status: 400 }
         );
       }
-      updatePayload.phonicsJson = JSON.stringify(data.syllables);
-    } else if (data.autoSplitPhonics || (data.word && data.word !== existing.word)) {
+      updatePayload.phonicsJson = JSON.stringify(syllables);
+    } else if (autoSplitPhonics || nextWord !== existing.word) {
       updatePayload.phonicsJson = JSON.stringify(heuristicPhonicsSplit(nextWord));
     }
 
-    if (data.reverifyIpa || (data.word && data.word !== existing.word)) {
+    if (reverifyIpa || wordChanged || fields.phoneticUS !== undefined || fields.phoneticUK !== undefined) {
       const lookup = lookupIpa(nextWord);
-      if (lookup.foundUS) updatePayload.phoneticUS = lookup.phoneticUS;
-      if (lookup.foundUK) updatePayload.phoneticUK = lookup.phoneticUK;
-      updatePayload.ipaVerified = lookup.ipaVerified;
-      updatePayload.ipaSource =
-        lookup.foundUS || lookup.foundUK ? lookup.ipaSource : "manual";
+      const defaults = wordChanged ? lookup : existing;
+      const phoneticUS = reverifyIpa && lookup.foundUS ? lookup.phoneticUS : fields.phoneticUS ?? defaults.phoneticUS;
+      const phoneticUK = reverifyIpa && lookup.foundUK ? lookup.phoneticUK : fields.phoneticUK ?? defaults.phoneticUK;
+      const matches = (lookup.foundUS || lookup.foundUK) &&
+        phoneticUS === lookup.phoneticUS && phoneticUK === lookup.phoneticUK;
+      updatePayload.phoneticUS = phoneticUS;
+      updatePayload.phoneticUK = phoneticUK;
+      updatePayload.ipaVerified = matches && lookup.ipaVerified;
+      updatePayload.ipaSource = matches ? lookup.ipaSource : "manual";
     }
 
     const card = await prisma.cardItem.update({

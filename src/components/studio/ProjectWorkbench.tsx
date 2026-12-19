@@ -23,7 +23,7 @@ import type { BatchImageJobState } from "@/lib/ai/imageService";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
-import { acknowledgeDraft, mergeArtwork, type CardDraft, type CardDrafts } from "./cardDrafts";
+import { acknowledgeDraft, applyCardDraft, mergeArtwork, type CardDraft, type CardDrafts } from "./cardDrafts";
 import {
   designConfigToQueryString,
   normalizeCardDesign,
@@ -95,7 +95,7 @@ export function ProjectWorkbench({
   const [savedCards, setSavedCards] = useState(initialProject.cards);
   const [drafts, setDrafts] = useState<CardDrafts>({});
   const cards = useMemo(() => savedCards.map((card) =>
-    drafts[card.id] ? { ...card, ...drafts[card.id] } : card
+    applyCardDraft(card, drafts[card.id])
   ), [savedCards, drafts]);
   const pendingCount = Object.keys(drafts).length;
   const [activeTab, setActiveTab] = useState<StudioTab>(
@@ -462,22 +462,14 @@ export function ProjectWorkbench({
     setSavingCardIds((prev) => new Set(prev).add(card.id));
     setBanner(null);
     try {
-      const syllables = parsePhonicsJson(card.phonicsJson);
+      const { phonicsJson, ...fields } = submitted;
       const res = await fetch(`/api/cards/${card.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          word: card.word,
-          phoneticUS: card.phoneticUS,
-          phoneticUK: card.phoneticUK,
-          syllables: extra?.autoSplitPhonics ? undefined : syllables,
-          meaningZh: card.meaningZh,
-          partOfSpeech: card.partOfSpeech,
-          exampleEn: card.exampleEn,
-          exampleZh: card.exampleZh,
-          imagePrompt: card.imagePrompt,
-          reverifyIpa: extra?.reverifyIpa,
-          autoSplitPhonics: extra?.autoSplitPhonics,
+          ...fields,
+          syllables: phonicsJson && !extra?.autoSplitPhonics ? parsePhonicsJson(card.phonicsJson) : undefined,
+          ...extra,
         }),
       });
 
@@ -501,7 +493,7 @@ export function ProjectWorkbench({
       setDrafts((current) => acknowledgeDraft(current, card.id, submitted));
       setBanner({
         tone: "success",
-        text: `已保存词卡「${data.card.word}」${extra?.reverifyIpa ? "并重新校验权威音标" : ""}。`,
+        text: `已保存词卡「${saved.word}」。${extra?.reverifyIpa ? (saved.ipaVerified ? "音标校验通过。" : "词典未能完整校验音标，请人工核对。") : ""}`,
       });
     } catch (err) {
       setBanner({

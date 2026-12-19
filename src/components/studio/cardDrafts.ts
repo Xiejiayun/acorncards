@@ -1,3 +1,4 @@
+import { heuristicPhonicsSplit, parsePhonicsJson, validatePhonicsMatch } from "@/lib/phonics/schema";
 import type { WorkbenchCard } from "./ProjectWorkbench";
 
 export type CardDraft = Partial<Pick<WorkbenchCard,
@@ -6,6 +7,25 @@ export type CardDraft = Partial<Pick<WorkbenchCard,
 >>;
 
 export type CardDrafts = Record<string, CardDraft>;
+
+export function applyCardDraft(card: WorkbenchCard, draft?: CardDraft): WorkbenchCard {
+  if (!draft) return card;
+  const edited = { ...card, ...draft };
+  const word = edited.word.trim();
+  const wordChanged = word.toLowerCase() !== card.word.toLowerCase();
+  if (wordChanged) {
+    edited.phoneticUS = draft.phoneticUS ?? "";
+    edited.phoneticUK = draft.phoneticUK ?? "";
+  }
+  if (wordChanged || edited.phoneticUS !== card.phoneticUS || edited.phoneticUK !== card.phoneticUK) {
+    edited.ipaVerified = false;
+    edited.ipaSource = "manual";
+  }
+  if (!draft.phonicsJson || !validatePhonicsMatch(word, parsePhonicsJson(draft.phonicsJson)).valid) {
+    edited.phonicsJson = word === card.word ? card.phonicsJson : JSON.stringify(heuristicPhonicsSplit(word));
+  }
+  return edited;
+}
 
 export function acknowledgeDraft(
   drafts: CardDrafts,

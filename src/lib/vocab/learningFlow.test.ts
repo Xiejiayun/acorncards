@@ -7,6 +7,9 @@ import { POST as createFromPack } from "@/app/api/projects/from-pack/route";
 import { POST as generateVocab } from "@/app/api/projects/[id]/generate-vocab/route";
 import { POST as duplicateProject } from "@/app/api/projects/[id]/duplicate/route";
 import { POST as addCard } from "@/app/api/projects/[id]/cards/route";
+import { PATCH as editCard } from "@/app/api/cards/[cardId]/route";
+import { lookupIpa } from "@/lib/dict/ipaLookup";
+import { parsePhonicsJson, validatePhonicsMatch } from "@/lib/phonics/schema";
 
 function request(body: unknown) {
   return new Request("http://localhost/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -61,6 +64,38 @@ describe("Learning profile persistence through project APIs", () => {
     const draftResponse = await addCard(request({ word: "epistemological" }), { params: Promise.resolve({ id: project.id }) });
     expect(draftResponse.status).toBe(201);
     expect((await draftResponse.json()).card).toMatchObject({ word: "epistemological", exampleEn: "", meaningZh: "", partOfSpeech: "" });
+  });
+
+  async function editableCard() {
+    const { project } = await (await createProject(request({ title: "Edit test", topic: "Fruit" }))).json();
+    projectIds.push(project.id);
+    const { card } = await (await addCard(request({ word: "apple" }), { params: Promise.resolve({ id: project.id }) })).json();
+    const edit = (body: unknown) => editCard(
+      new Request("http://localhost/api/cards", { method: "PATCH", body: JSON.stringify(body) }),
+      { params: Promise.resolve({ cardId: card.id }) }
+    );
+    return { card, edit };
+  }
+
+  it("rebuilds phonics and never carries an old word's IPA onto a new word", async () => {
+    const { card, edit } = await editableCard();
+    expect((await edit({ word: "water", syllables: parsePhonicsJson(card.phonicsJson) })).status).toBe(400);
+    const renamed = (await (await edit({ word: "water" })).json()).card;
+    expect(renamed).toMatchObject({ word: "water", phoneticUS: lookupIpa("water").phoneticUS, ipaVerified: true });
+    expect(validatePhonicsMatch("water", parsePhonicsJson(renamed.phonicsJson)).valid).toBe(true);
+    const unknown = (await (await edit({ word: "zxqflorb", phoneticUK: "/custom/" })).json()).card;
+    expect(unknown).toMatchObject({ phoneticUS: "", phoneticUK: "/custom/", ipaVerified: false, ipaSource: "manual" });
+    expect((await (await edit({ reverifyIpa: true })).json()).card.phoneticUK).toBe("/custom/");
+  });
+
+  it("derives the verification badge from the saved pronunciation, not the request", async () => {
+    const { card, edit } = await editableCard();
+    const changed = (await (await edit({ phoneticUS: "/custom/", ipaVerified: true, ipaSource: "ipa-dict" })).json()).card;
+    expect(changed).toMatchObject({ phoneticUS: "/custom/", phoneticUK: card.phoneticUK, ipaVerified: false, ipaSource: "manual" });
+    const verified = (await (await edit({ reverifyIpa: true })).json()).card;
+    expect(verified).toMatchObject({ phoneticUS: card.phoneticUS, ipaVerified: true, ipaSource: "ipa-dict" });
+    const phrase = (await (await edit({ word: "ice cream" })).json()).card;
+    expect(phrase).toMatchObject({ ipaVerified: false, ipaSource: "composed" });
   });
 
   it("does not replace a deck edited while the vocabulary provider was running", async () => {
