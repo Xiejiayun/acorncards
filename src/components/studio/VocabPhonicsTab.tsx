@@ -68,6 +68,7 @@ export interface VocabPhonicsTabProps {
   newWord: string;
   setNewWord: (v: string) => void;
   addingWord: boolean;
+  reordering: boolean;
   onAddSingleCard: (e: React.FormEvent) => void;
   savingCardIds: ReadonlySet<string>;
   drafts: CardDrafts;
@@ -99,6 +100,7 @@ export function VocabPhonicsTab({
   newWord,
   setNewWord,
   addingWord,
+  reordering,
   onAddSingleCard,
   savingCardIds,
   drafts,
@@ -201,7 +203,7 @@ export function VocabPhonicsTab({
             </label>
             <button
               type="submit"
-              disabled={generating}
+              disabled={generating || reordering || addingWord}
               className="inline-flex items-center gap-2 rounded-xl bg-acorn-brown px-5 py-2.5 text-sm font-semibold text-cream-paper transition-colors hover:bg-acorn-brown-light disabled:opacity-60"
             >
               <ListPlus className="h-4 w-4" />
@@ -226,7 +228,7 @@ export function VocabPhonicsTab({
             />
             <button
               type="submit"
-              disabled={addingWord || !newWord.trim()}
+              disabled={addingWord || reordering || generating || !newWord.trim()}
               className="inline-flex items-center gap-1 rounded-xl border border-cream-border bg-cream-card px-3 py-1.5 text-xs font-semibold text-acorn-brown hover:bg-cream-paper disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -255,7 +257,8 @@ export function VocabPhonicsTab({
                       <div className="flex items-center gap-0.5">
                         <button
                           type="button"
-                          disabled={index === 0}
+                          disabled={reordering || generating || addingWord || index === 0}
+                          aria-label={`上移词卡 ${card.word}`}
                           onClick={() => onMoveCard(index, -1)}
                           className="rounded-md p-1 text-misty-gray hover:bg-cream-paper hover:text-acorn-brown disabled:opacity-30"
                           title="上移词卡"
@@ -264,7 +267,8 @@ export function VocabPhonicsTab({
                         </button>
                         <button
                           type="button"
-                          disabled={index === cards.length - 1}
+                          disabled={reordering || generating || addingWord || index === cards.length - 1}
+                          aria-label={`下移词卡 ${card.word}`}
                           onClick={() => onMoveCard(index, 1)}
                           className="rounded-md p-1 text-misty-gray hover:bg-cream-paper hover:text-acorn-brown disabled:opacity-30"
                           title="下移词卡"
@@ -330,6 +334,7 @@ export function VocabPhonicsTab({
                       </button>
                       <button
                         type="button"
+                        disabled={reordering}
                         onClick={() => onDeleteCard(card.id)}
                         className="rounded-lg p-1.5 text-misty-gray hover:bg-coral-red-soft hover:text-coral-red"
                         aria-label="删除词卡"

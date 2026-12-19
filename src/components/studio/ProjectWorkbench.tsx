@@ -115,6 +115,7 @@ export function ProjectWorkbench({
 
   const [newWord, setNewWord] = useState("");
   const [addingWord, setAddingWord] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [savingCardIds, setSavingCardIds] = useState(new Set<string>());
   const [generatingCardId, setGeneratingCardId] = useState<string | null>(null);
   const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
@@ -530,17 +531,33 @@ export function ProjectWorkbench({
 
   async function handleMoveCard(index: number, delta: -1 | 1) {
     const target = index + delta;
-    if (target < 0 || target >= cards.length) return;
-    const reordered = [...savedCards];
-    const [moved] = reordered.splice(index, 1);
-    reordered.splice(target, 0, moved);
-    setSavedCards(reordered);
-
-    await fetch(`/api/projects/${project.id}/reorder`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cardIds: reordered.map((c) => c.id) }),
-    });
+    if (reordering || addingWord || generating || target < 0 || target >= cards.length) return;
+    const expectedCardIds = savedCards.map((card) => card.id);
+    const cardIds = [...expectedCardIds];
+    [cardIds[index], cardIds[target]] = [cardIds[target], cardIds[index]];
+    setReordering(true);
+    setBanner(null);
+    try {
+      const response = await fetch(`/api/projects/${project.id}/reorder`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardIds, expectedCardIds }),
+      });
+      if (!response.ok) {
+        throw new Error(response.status === 409
+          ? "词表已发生变化，未更新排序。请保存修改并刷新后再试。"
+          : "词卡排序失败，请重试。");
+      }
+      const positions = new Map(cardIds.map((id, position) => [id, position]));
+      setSavedCards((current) => current.map((card) => {
+        const orderIndex = positions.get(card.id);
+        return orderIndex === undefined || orderIndex === card.orderIndex ? card : { ...card, orderIndex };
+      }).sort((left, right) => left.orderIndex - right.orderIndex));
+    } catch (reason) {
+      setBanner({ tone: "error", text: reason instanceof Error ? reason.message : "词卡排序失败，请重试。" });
+    } finally {
+      setReordering(false);
+    }
   }
 
   async function handleGenerateAudioPack() {
@@ -758,6 +775,7 @@ export function ProjectWorkbench({
           newWord={newWord}
           setNewWord={setNewWord}
           addingWord={addingWord}
+          reordering={reordering}
           onAddSingleCard={handleAddSingleCard}
           savingCardIds={savingCardIds}
           drafts={drafts}
