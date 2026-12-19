@@ -22,6 +22,8 @@ import { speakEnglish } from "@/lib/audio/browserSpeech";
 import type { WorkbenchCard } from "@/components/studio/ProjectWorkbench";
 import type { CardDraft, CardDrafts } from "./cardDrafts";
 
+const chunkLabels = { vowel: "元音", consonant: "辅音", silent: "静音" };
+
 function renderPhonicsPreview(syllables: PhonicsSyllable[]) {
   if (syllables.length === 0) return null;
   return (
@@ -114,6 +116,7 @@ export function VocabPhonicsTab({
   onMoveCard,
   onCycleChunkType,
 }: VocabPhonicsTabProps) {
+  const formId = React.useId();
   return (
     <fieldset disabled={!!deletingCardId || (generating && replaceExisting)} className="min-w-0 space-y-6">
       <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
@@ -125,6 +128,7 @@ export function VocabPhonicsTab({
           <div className="inline-flex rounded-xl border border-cream-border bg-cream-paper p-1 text-xs">
             <button
               type="button"
+              aria-pressed={genMode === "topic"}
               onClick={() => setGenMode("topic")}
               className={`rounded-lg px-3 py-1 font-semibold ${
                 genMode === "topic"
@@ -136,6 +140,7 @@ export function VocabPhonicsTab({
             </button>
             <button
               type="button"
+              aria-pressed={genMode === "custom"}
               onClick={() => setGenMode("custom")}
               className={`rounded-lg px-3 py-1 font-semibold ${
                 genMode === "custom"
@@ -152,10 +157,11 @@ export function VocabPhonicsTab({
           {genMode === "topic" ? (
             <div className="grid gap-4 sm:grid-cols-4">
               <div className="sm:col-span-3">
-                <label className="block text-xs font-semibold text-ink-brown">
+                <label htmlFor={`${formId}-topic`} className="block text-xs font-semibold text-ink-brown">
                   学习主题描述
                 </label>
                 <input
+                  id={`${formId}-topic`}
                   type="text"
                   required
                   value={genTopic}
@@ -165,10 +171,11 @@ export function VocabPhonicsTab({
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-ink-brown">
+                <label htmlFor={`${formId}-count`} className="block text-xs font-semibold text-ink-brown">
                   词条数量
                 </label>
                 <input
+                  id={`${formId}-count`}
                   type="number"
                   min={1}
                   max={24}
@@ -180,10 +187,11 @@ export function VocabPhonicsTab({
             </div>
           ) : (
             <div>
-              <label className="block text-xs font-semibold text-ink-brown">
+              <label htmlFor={`${formId}-words`} className="block text-xs font-semibold text-ink-brown">
                 输入英文单词（逗号、分号或换行分隔，支持词组如 ice cream）
               </label>
               <textarea
+                id={`${formId}-words`}
                 rows={3}
                 required
                 value={customWordsText}
@@ -223,7 +231,9 @@ export function VocabPhonicsTab({
             词表审核、即时点读与自然拼读编辑 ({cards.length} 词)
           </h2>
           <form onSubmit={onAddSingleCard} className="flex items-center gap-2">
+            <label htmlFor={`${formId}-new`} className="sr-only">快速添加单词</label>
             <input
+              id={`${formId}-new`}
               type="text"
               value={newWord}
               onChange={(e) => setNewWord(e.target.value)}
@@ -250,10 +260,14 @@ export function VocabPhonicsTab({
             {cards.map((card, index) => {
               const syllables = parsePhonicsJson(card.phonicsJson);
               const isSaving = savingCardIds.has(card.id);
+              const fieldId = `${formId}-${card.id}`;
+              const cardLabel = `词卡 ${card.word}（第 ${index + 1} 张）`;
 
               return (
                 <div
                   key={card.id}
+                  role="group"
+                  aria-label={cardLabel}
                   className="rounded-3xl border border-cream-border bg-cream-card p-5 shadow-2xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-cream-border pb-3">
@@ -262,7 +276,7 @@ export function VocabPhonicsTab({
                         <button
                           type="button"
                           disabled={reordering || generating || addingWord || index === 0}
-                          aria-label={`上移词卡 ${card.word}`}
+                          aria-label={`上移${cardLabel}`}
                           onClick={() => onMoveCard(index, -1)}
                           className="rounded-md p-1 text-misty-gray hover:bg-cream-paper hover:text-acorn-brown disabled:opacity-30"
                           title="上移词卡"
@@ -272,7 +286,7 @@ export function VocabPhonicsTab({
                         <button
                           type="button"
                           disabled={reordering || generating || addingWord || index === cards.length - 1}
-                          aria-label={`下移词卡 ${card.word}`}
+                          aria-label={`下移${cardLabel}`}
                           onClick={() => onMoveCard(index, 1)}
                           className="rounded-md p-1 text-misty-gray hover:bg-cream-paper hover:text-acorn-brown disabled:opacity-30"
                           title="下移词卡"
@@ -290,6 +304,7 @@ export function VocabPhonicsTab({
                           speakEnglish(card.word, { accent, mode: "normal" })
                         }
                         title="点击即时试听发音"
+                        aria-label={`点读${cardLabel}`}
                         className="inline-flex items-center gap-1 rounded-full bg-coral-red-soft px-2.5 py-1 text-xs font-bold text-coral-red hover:bg-coral-red hover:text-white"
                       >
                         <Volume2 className="h-3.5 w-3.5" />
@@ -321,6 +336,7 @@ export function VocabPhonicsTab({
                       <button
                         type="button"
                         disabled={isSaving}
+                        aria-label={`校验音标：${cardLabel}`}
                         onClick={() => onSaveCard(card, { reverifyIpa: true })}
                         className="inline-flex items-center gap-1 rounded-lg border border-cream-border bg-cream-paper px-2.5 py-1.5 text-xs font-medium text-acorn-brown hover:bg-cream-border/50"
                       >
@@ -330,6 +346,7 @@ export function VocabPhonicsTab({
                       <button
                         type="button"
                         disabled={isSaving}
+                        aria-label={`${isSaving ? "保存中..." : "保存"}${cardLabel}`}
                         onClick={() => onSaveCard(card)}
                         className="inline-flex items-center gap-1 rounded-lg bg-acorn-brown px-3 py-1.5 text-xs font-semibold text-cream-paper hover:bg-acorn-brown-light disabled:opacity-60"
                       >
@@ -341,7 +358,7 @@ export function VocabPhonicsTab({
                         disabled={deleteBlocked}
                         onClick={() => onDeleteCard(card.id)}
                         className="rounded-lg p-1.5 text-misty-gray hover:bg-coral-red-soft hover:text-coral-red disabled:opacity-50"
-                        aria-label={`删除词卡 ${card.word}（第 ${index + 1} 张）`}
+                        aria-label={`删除${cardLabel}`}
                       >
                         {deletingCardId === card.id ? "删除中…" : <Trash2 className="h-4 w-4" />}
                       </button>
@@ -369,6 +386,7 @@ export function VocabPhonicsTab({
                             <button
                               key={`chip-${chunk.letters}-${cIdx}`}
                               type="button"
+                              aria-label={`${chunk.letters}，${chunkLabels[chunk.type]}，切换音块类型`}
                               onClick={() => onCycleChunkType(card, sIdx, cIdx)}
                               className={`rounded-md border px-2 py-0.5 font-phonics text-xs font-bold ${chipStyle}`}
                             >
@@ -381,6 +399,7 @@ export function VocabPhonicsTab({
                     <button
                       type="button"
                       disabled={isSaving}
+                      aria-label={`重置自动拆词：${cardLabel}`}
                       onClick={() =>
                         onSaveCard(card, { autoSplitPhonics: true })
                       }
@@ -392,10 +411,11 @@ export function VocabPhonicsTab({
 
                   <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div>
-                      <label className="block text-[11px] font-semibold text-misty-gray">
+                      <label htmlFor={`${fieldId}-word`} className="block text-[11px] font-semibold text-misty-gray">
                         英文单词
                       </label>
                       <input
+                        id={`${fieldId}-word`}
                         type="text"
                         value={card.word}
                         onChange={(e) =>
@@ -405,10 +425,11 @@ export function VocabPhonicsTab({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-misty-gray">
+                      <label htmlFor={`${fieldId}-us`} className="block text-[11px] font-semibold text-misty-gray">
                         美式音标 (US)
                       </label>
                       <input
+                        id={`${fieldId}-us`}
                         type="text"
                         value={card.phoneticUS}
                         onChange={(e) =>
@@ -420,10 +441,11 @@ export function VocabPhonicsTab({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-misty-gray">
+                      <label htmlFor={`${fieldId}-uk`} className="block text-[11px] font-semibold text-misty-gray">
                         英式音标 (UK)
                       </label>
                       <input
+                        id={`${fieldId}-uk`}
                         type="text"
                         value={card.phoneticUK}
                         onChange={(e) =>
@@ -436,10 +458,11 @@ export function VocabPhonicsTab({
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       <div>
-                        <label className="block text-[11px] font-semibold text-misty-gray">
+                        <label htmlFor={`${fieldId}-pos`} className="block text-[11px] font-semibold text-misty-gray">
                           词性
                         </label>
                         <input
+                          id={`${fieldId}-pos`}
                           type="text"
                           value={card.partOfSpeech}
                           onChange={(e) =>
@@ -451,10 +474,11 @@ export function VocabPhonicsTab({
                         />
                       </div>
                       <div className="col-span-2">
-                        <label className="block text-[11px] font-semibold text-misty-gray">
+                        <label htmlFor={`${fieldId}-meaning`} className="block text-[11px] font-semibold text-misty-gray">
                           中文释义
                         </label>
                         <input
+                          id={`${fieldId}-meaning`}
                           type="text"
                           value={card.meaningZh}
                           onChange={(e) =>
@@ -468,10 +492,11 @@ export function VocabPhonicsTab({
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-semibold text-misty-gray">
+                      <label htmlFor={`${fieldId}-en`} className="block text-[11px] font-semibold text-misty-gray">
                         英文例句
                       </label>
                       <input
+                        id={`${fieldId}-en`}
                         type="text"
                         value={card.exampleEn}
                         onChange={(e) =>
@@ -483,10 +508,11 @@ export function VocabPhonicsTab({
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-semibold text-misty-gray">
+                      <label htmlFor={`${fieldId}-zh`} className="block text-[11px] font-semibold text-misty-gray">
                         中文例句翻译
                       </label>
                       <input
+                        id={`${fieldId}-zh`}
                         type="text"
                         value={card.exampleZh}
                         onChange={(e) =>
