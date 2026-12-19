@@ -52,6 +52,53 @@ describe("export content cache", () => {
     }
   });
 
+  async function bundleFixture() {
+    const style = await ensureDefaultStylePreset();
+    ensureDir(EXPORTS_DATA_DIR);
+    const directory = fs.mkdtempSync(path.join(EXPORTS_DATA_DIR, "cache-test-bundle-"));
+    const project = await prisma.project.create({ data: {
+      title: "Green pears", topic: "Fruit", slug: path.basename(directory),
+      stylePresetId: style.id, cards: { create: { word: "pear" } },
+    } });
+    fixtures.push(project);
+    const render = () => exportProjectFullBundleZip({ projectId: project.id, baseUrl: "http://cache-test.invalid" });
+    const first = await render();
+    const original = path.join(DATA_DIR, first.files[0].relativePath);
+    const bytes = fs.readFileSync(original);
+    await prisma.project.update({ where: { id: project.id }, data: { title: "Yellow pears" } });
+    return { project, render, first, original, bytes };
+  }
+
+  it("keeps both ZIP downloads immutable when different versions finish in the same millisecond", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { project, render, first, original, bytes } = await bundleFixture();
+      const second = await render();
+      expect(second.files[0].url).not.toBe(first.files[0].url);
+      expect(fs.readFileSync(original).equals(bytes)).toBe(true);
+      expect(fs.readFileSync(path.join(DATA_DIR, second.files[0].relativePath)).equals(bytes)).toBe(false);
+      const jobs = await prisma.exportJob.findMany({ where: { projectId: project.id, format: "bundle_zip" } });
+      expect(jobs.map((job) => job.outputPath).sort()).toEqual([first.files[0].relativePath, second.files[0].relativePath].sort());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("removes only the new ZIP when recording its export job fails", async () => {
+    const { project, render, first, original, bytes } = await bundleFixture();
+    const trigger = `fail_bundle_${project.id}`;
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER ${trigger} BEFORE INSERT ON ExportJob
+      WHEN NEW.projectId = '${project.id}' AND NEW.format = 'bundle_zip'
+      BEGIN SELECT RAISE(ABORT, 'intentional bundle failure'); END`);
+    try {
+      await expect(render()).rejects.toThrow();
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigger}`);
+    }
+    expect(fs.readdirSync(first.outputDir)).toEqual([first.files[0].name]);
+    expect(fs.readFileSync(original).equals(bytes)).toBe(true);
+  });
+
   it("bundles only current, nonempty audio and distinguishes repeated words", async () => {
     const style = await ensureDefaultStylePreset();
     ensureDir(PROJECTS_DATA_DIR);
