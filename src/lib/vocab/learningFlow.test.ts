@@ -96,6 +96,25 @@ describe("Learning profile persistence through project APIs", () => {
     return { card, edit };
   }
 
+  it("selects only an existing version from the current card without applying a rejected edit", async () => {
+    const { card, edit } = await editableCard();
+    const other = await prisma.cardItem.create({ data: { projectId: card.projectId, word: "pear", orderIndex: 1 } });
+    const addImage = (cardItemId: string) => prisma.imageAsset.create({
+      data: { cardItemId, filePath: `${cardItemId}.png`, provider: "fixture", model: "test", promptUsed: "fruit" },
+    });
+    const image = await addImage(card.id);
+    const anotherImage = await addImage(other.id);
+    const selected = await edit({ activeImageId: image.id, status: "ready" });
+    expect(selected.status).toBe(200);
+    expect((await selected.json()).card).toMatchObject({ activeImageId: image.id, status: "ready" });
+    for (const activeImageId of [anotherImage.id, "no-longer-available", ""]) {
+      expect((await edit({ activeImageId, meaningZh: "rejected" })).status).toBe(409);
+      expect(await prisma.cardItem.findUniqueOrThrow({ where: { id: card.id } }))
+        .toMatchObject({ activeImageId: image.id, meaningZh: card.meaningZh });
+    }
+    expect((await (await edit({ activeImageId: null })).json()).card.activeImageId).toBeNull();
+  });
+
   it("rebuilds phonics and never carries an old word's IPA onto a new word", async () => {
     const { card, edit } = await editableCard();
     expect((await edit({ word: "water", syllables: parsePhonicsJson(card.phonicsJson) })).status).toBe(400);
