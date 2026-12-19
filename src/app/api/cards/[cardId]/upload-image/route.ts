@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { persistCardImage } from "@/lib/storage/cardImages";
+import { ImageSelectionSchema } from "@/lib/ai/imageSources";
+import { ImageConflictError, persistCardImage } from "@/lib/storage/cardImages";
 
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_BYTES = 12 * 1024 * 1024; // 12 MB
@@ -21,6 +22,18 @@ export async function POST(
     }
 
     const formData = await request.formData();
+    const expected = ImageSelectionSchema.parse(card);
+    if (formData.has("expected")) {
+      let submitted;
+      try {
+        submitted = ImageSelectionSchema.parse(JSON.parse(String(formData.get("expected"))));
+      } catch {
+        return NextResponse.json({ error: "待上传的词卡信息不完整" }, { status: 400 });
+      }
+      if (submitted.word !== expected.word || submitted.activeImageId !== expected.activeImageId) {
+        throw new ImageConflictError();
+      }
+    }
     const file = formData.get("file");
     if (!(file instanceof File)) {
       return NextResponse.json({ error: "请选择图片文件" }, { status: 400 });
@@ -47,6 +60,7 @@ export async function POST(
     const result = await persistCardImage({
       projectSlug: card.project.slug,
       cardId: card.id,
+      expected,
       buffer,
       mimeType: file.type,
       provider: "local-upload",
@@ -55,6 +69,9 @@ export async function POST(
     });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
+    if (error instanceof ImageConflictError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("POST /api/cards/[cardId]/upload-image error:", error);
     return NextResponse.json({ error: "上传图片失败" }, { status: 500 });
   }

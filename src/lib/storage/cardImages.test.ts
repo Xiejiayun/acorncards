@@ -3,8 +3,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/cards/[cardId]/upload-image/route";
 import { POST as generateImage } from "@/app/api/cards/[cardId]/generate-image/route";
+import { POST as generateBatch } from "@/app/api/projects/[id]/generate-images/route";
 import * as providers from "@/lib/ai/image";
-import { generateImageForCard, startBatchImageGeneration } from "@/lib/ai/imageService";
+import { generateImageForCard, getBatchImageJob, startBatchImageGeneration } from "@/lib/ai/imageService";
 import { ensureDefaultStylePreset, prisma } from "@/lib/db/prisma";
 import { DATA_DIR, ensureDir, PROJECTS_DATA_DIR } from "@/lib/paths";
 
@@ -25,9 +26,10 @@ async function fixture() {
   fixtures.push({ id, directory });
   const cardId = cards[0].id;
   const read = () => prisma.cardItem.findUniqueOrThrow({ where: { id: cardId }, include: { images: true } });
-  const upload = (buffer = png) => {
+  const upload = (buffer = png, expected?: string) => {
     const body = new FormData();
     body.set("file", new File([buffer], "apple.png", { type: "image/png" }));
+    if (expected !== undefined) body.set("expected", expected);
     return POST(new Request("http://localhost/upload", { method: "POST", body }), { params: Promise.resolve({ cardId }) });
   };
   const generate = (buffer = png) => {
@@ -38,6 +40,17 @@ async function fixture() {
     return generateImageForCard({ cardId, promptOverride: "green apple" });
   };
   return { projectId: id, cardId, directory, read, upload, generate };
+}
+
+async function batchRequest(id: string, options: object) {
+  const result = await generateBatch(new Request("http://localhost/batch", {
+    method: "POST", body: JSON.stringify({ interItemDelayMs: 0, ...options }),
+  }), { params: Promise.resolve({ id }) });
+  if (result.status === 202) {
+    const { job } = await result.json();
+    await vi.waitFor(() => expect(getBatchImageJob(job.jobId)?.done).toBe(true));
+  }
+  return result.status;
 }
 
 function mockGeneration(edit?: () => Promise<void>) {
@@ -62,6 +75,104 @@ afterEach(async () => {
 });
 
 describe("Artwork persistence", () => {
+  it.each(["word", "prompt", "selection"])("rejects a stale %s before generating a draft", async (change) => {
+    const { cardId, read, upload } = await fixture();
+    const expected = await read();
+    if (change === "selection") expect((await upload()).status).toBe(201);
+    else await prisma.cardItem.update({
+      where: { id: cardId }, data: change === "word" ? { word: "water" } : { imagePrompt: "new apple" },
+    });
+    const current = await read();
+    const provider = mockGeneration();
+    const response = await generateImage(new Request("http://localhost/generate", {
+      method: "POST", body: JSON.stringify({ expected, promptOverride: "my draft" }),
+    }), { params: Promise.resolve({ cardId }) });
+    expect(response.status).toBe(409);
+    expect(provider).not.toHaveBeenCalled();
+    expect(await read()).toEqual(current);
+  });
+
+  it("guards uploads against stale selections both before and during transfer", async () => {
+    const { cardId, read, upload, directory } = await fixture();
+    const expected = JSON.stringify(await read());
+    expect((await upload()).status).toBe(201);
+    const current = await read();
+    expect((await upload(png, expected)).status).toBe(409);
+    expect(await read()).toEqual(current);
+    const request = new Request("http://localhost/upload", { method: "POST" });
+    vi.spyOn(request, "formData").mockImplementation(async () => {
+      expect((await upload()).status).toBe(201);
+      const body = new FormData();
+      body.set("file", new File([png], "stale.png", { type: "image/png" }));
+      return body;
+    });
+    const result = await POST(request, { params: Promise.resolve({ cardId }) });
+    expect(result.status).toBe(409);
+    const latest = await read();
+    expect(latest.images).toHaveLength(2);
+    expect(latest.images.every((image) => image.model === "apple.png")).toBe(true);
+    expect(fs.readdirSync(path.join(directory, "images")).sort())
+      .toEqual(latest.images.map((image) => path.basename(image.filePath)).sort());
+  });
+
+  it("allows uploads across unrelated prompt edits, but rejects a newer word", async () => {
+    const { cardId, read, upload } = await fixture();
+    const expected = JSON.stringify(await read());
+    await prisma.cardItem.update({ where: { id: cardId }, data: { imagePrompt: "another apple" } });
+    expect((await upload(png, expected)).status).toBe(201);
+    const latest = await read();
+    expect(latest.imagePrompt).toBe("another apple");
+    await prisma.cardItem.update({ where: { id: cardId }, data: { word: "water" } });
+    expect((await upload(png, JSON.stringify(latest))).status).toBe(409);
+    expect((await read()).images).toEqual(latest.images);
+  });
+
+  it("rejects malformed artwork snapshots instead of ignoring them", async () => {
+    const { cardId, projectId, read, upload } = await fixture();
+    const provider = mockGeneration();
+    expect((await upload(png, "{")).status).toBe(400);
+    expect((await upload(png, "{}")).status).toBe(400);
+    for (const body of ['{"expected":', '{"expected":{}}']) {
+      const response = await generateImage(new Request("http://localhost/generate", { method: "POST", body }),
+        { params: Promise.resolve({ cardId }) });
+      expect(response.status).toBe(400);
+    }
+    expect(await batchRequest(projectId, { expectedCards: [{ id: cardId }] })).toBe(400);
+    expect(provider).not.toHaveBeenCalled();
+    expect((await read()).images).toEqual([]);
+  });
+
+  it.each(["missing", "redraw", "retry"])("rejects a changed %s batch before any model call", async (mode) => {
+    const { projectId, cardId, read } = await fixture();
+    const first = await read();
+    const second = await prisma.cardItem.create({ data: { projectId, word: "pear", orderIndex: 1 } });
+    const expectedCards = mode === "missing" ? [first] : [first, second];
+    if (mode === "redraw") await prisma.cardItem.update({ where: { id: second.id }, data: { imagePrompt: "new pear" } });
+    if (mode === "retry") await prisma.cardItem.delete({ where: { id: second.id } });
+    const provider = mockGeneration();
+    const status = await batchRequest(projectId, {
+      onlyMissing: mode === "missing", cardIds: mode === "retry" ? [cardId, second.id] : undefined, expectedCards,
+    });
+    expect(status).toBe(409);
+    expect(provider).not.toHaveBeenCalled();
+    expect(await read()).toEqual(first);
+  });
+
+  it("matches batch sources by id, ignoring order, meanings and non-targets", async () => {
+    const { projectId, cardId, read, upload } = await fixture();
+    const first = await read();
+    const second = await prisma.cardItem.create({ data: { projectId, word: "pear", orderIndex: 1 } });
+    await prisma.cardItem.update({ where: { id: cardId }, data: { meaningZh: "苹果", orderIndex: 2 } });
+    const provider = mockGeneration();
+    expect(await batchRequest(projectId, { onlyMissing: true, expectedCards: [first, second] })).toBe(202);
+    expect(provider).toHaveBeenCalledTimes(2);
+    const pear = await prisma.cardItem.findUniqueOrThrow({ where: { id: second.id } });
+    expect((await upload()).status).toBe(201);
+    expect(await batchRequest(projectId, { cardIds: [second.id], expectedCards: [pear] })).toBe(202);
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(await read()).toMatchObject({ meaningZh: "苹果", orderIndex: 2 });
+  });
+
   it("uses the saved prompt only if the caller did not explicitly clear it", async () => {
     const { cardId, read } = await fixture();
     mockGeneration();

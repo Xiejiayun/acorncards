@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { generateImageForCard } from "@/lib/ai/imageService";
+import { GenerationSourceSchema } from "@/lib/ai/imageSources";
 import { ImageConflictError } from "@/lib/storage/cardImages";
 
 const SingleImageSchema = z.object({
+  expected: GenerationSourceSchema.optional(),
   promptOverride: z.string().trim().optional(),
   aspectRatio: z.enum(["1:1", "3:4", "4:3"]).optional(),
 });
@@ -14,7 +16,7 @@ export async function POST(
 ) {
   try {
     const { cardId } = await context.params;
-    const body = await request.json().catch(() => ({}));
+    const body = request.body ? await request.json().catch(() => null) : {};
     const parsed = SingleImageSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -25,6 +27,7 @@ export async function POST(
 
     const result = await generateImageForCard({
       cardId,
+      expected: parsed.data.expected,
       promptOverride: parsed.data.promptOverride,
       aspectRatio: parsed.data.aspectRatio ?? "1:1",
     });

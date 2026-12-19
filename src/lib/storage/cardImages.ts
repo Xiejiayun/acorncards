@@ -5,13 +5,11 @@ import { prisma } from "@/lib/db/prisma";
 import { DATA_DIR } from "@/lib/paths";
 import { saveCardImageFile } from "./assets";
 
-export type GenerationSource = Pick<CardItem, "word" | "imagePrompt" | "activeImageId">;
-
 export class ImageConflictError extends Error {
   readonly status = 409;
 
   constructor() {
-    super("词卡、提示词或已选插画已变化，本次生成未应用。请核对后再试。");
+    super("词卡、提示词或已选插画已变化，本次操作未应用。请先复制需要保留的草稿，再刷新核对。");
   }
 }
 
@@ -24,7 +22,7 @@ export async function persistCardImage(params: {
   model: string;
   promptUsed: string;
   imagePrompt?: string;
-  expected?: GenerationSource;
+  expected: Pick<CardItem, "word" | "activeImageId"> & { imagePrompt?: string };
 }) {
   const filePath = saveCardImageFile(params);
   try {
@@ -47,7 +45,7 @@ export async function persistCardImage(params: {
     });
   } catch (error) {
     fs.rmSync(path.join(DATA_DIR, filePath), { force: true });
-    if (params.expected && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
       throw new ImageConflictError();
     }
     throw error;
