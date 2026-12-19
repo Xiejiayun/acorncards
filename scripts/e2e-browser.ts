@@ -224,12 +224,55 @@ async function checkCopy(page: Page, id: string) {
   return project.id as string;
 }
 
+async function checkRenderPages(page: Page) {
+  const created = await page.request.post("/api/projects/from-pack", { data: { packId: "everyday-joy" } });
+  assert.equal(created.status(), 201);
+  const { project } = await created.json();
+  assert.equal(project.watermarkText, title);
+  const endpoint = `/api/projects/${project.id}`;
+  const source = await page.request.get(endpoint);
+  assert.equal(source.status(), 200);
+  const { project: { cards } } = await source.json();
+  assert.ok(cards.length > 4, "Need multiple printed sheets");
+  const sheets = Math.ceil(cards.length / 4);
+  const views = [
+    [`xhs/${cards[0].id}`, "xhs-card-root", "[data-word-card]", 1],
+    [`pdf/${project.id}`, "pdf-sheets-root", "> section", sheets],
+    [`pdf/${project.id}?mode=duplex`, "pdf-sheets-root", "> section", sheets * 2],
+    [`xhs-batch/${project.id}`, "xhs-batch-root", "[data-batch-card-id]", cards.length],
+    [`cover/${project.id}`, "cover-batch-root", "[data-cover-card]", 2],
+    [`worksheet/${project.id}`, "worksheet-root", "> section", Math.ceil(cards.length / 6) + 1],
+  ] as const;
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  const network = await page.context().newCDPSession(page);
+  try {
+    await network.send("Network.emulateNetworkConditionsByRule", {
+      matchedNetworkConditions: [{
+        urlPattern: `${new URL(page.url()).origin}/render/*`,
+        latency: 20, downloadThroughput: 187_500, uploadThroughput: -1,
+      }],
+    });
+    for (let pass = 0; pass < 2; pass++) {
+      for (const [route, root, items, count] of views) {
+        const response = await page.goto(`/render/${route}`, { waitUntil: "networkidle" });
+        assert.equal(response?.status(), 200, route);
+        assert.ok((await response.text()).includes(`id="${root}"`), `Missing server-rendered ${root}`);
+        assert.equal(await page.locator(`#${root} ${items}`).count(), count, route);
+      }
+    }
+  } finally {
+    await network.detach();
+  }
+  assert.equal((await page.request.delete(endpoint)).status(), 200);
+}
+
 async function exercise(baseURL: string) {
   const browser = await launchHeadlessBrowser();
   try {
     const page = await browser.newPage({ baseURL, reducedMotion: "reduce", viewport: { width: 375, height: 844 } });
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => errors.push(`${page.url()}: ${error.message}`));
     page.on("response", (response) => {
       if (!response.ok() && response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
     });
@@ -242,8 +285,10 @@ async function exercise(baseURL: string) {
     });
     await page.getByRole("link", { name: "返回学习工坊" }).click();
     await deleteDeck(page, `${title} (副本)`);
+    await checkRenderPages(page);
     assert.deepEqual(await (await page.request.get("/api/projects")).json(), { projects: [] });
     assert.deepEqual(errors, [], "No browser errors or failed responses");
+    console.log("Passed: six server-rendered views and their hydrated contents on a throttled connection.");
   } finally {
     await browser.close();
   }

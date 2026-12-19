@@ -39,28 +39,4 @@ export function mapCardRecordToCanvasData(card: CardRecordLike): WordCardData {
   };
 }
 
-/**
- * Splits cards into groups of 4 for A4 2x2 flashcard sheets.
- */
-export function chunkCardsForA4<T>(cards: T[]): Array<Array<T | null>> {
-  const pages: Array<Array<T | null>> = [];
-  for (let i = 0; i < cards.length; i += 4) {
-    const slice: Array<T | null> = cards.slice(i, i + 4);
-    while (slice.length < 4) {
-      slice.push(null);
-    }
-    pages.push(slice);
-  }
-  return pages;
-}
-
-/**
- * Mirrors each 2-column row [left, right] -> [right, left] so duplex printing
- * aligns the front illustration with the matching back text when cut.
- */
-export function mirrorGridForDuplexBack<T>(
-  slots: Array<T | null>
-): Array<T | null> {
-  const [tl = null, tr = null, bl = null, br = null] = slots;
-  return [tr, tl, br, bl];
-}
+export { chunkCardsForA4, mirrorGridForDuplexBack } from "./printGrid";
