@@ -6,7 +6,7 @@ import {
   createImageProvider,
 } from "@/lib/ai/image";
 import { runWithConcurrency } from "@/lib/queue/batchQueue";
-import { persistCardImage } from "@/lib/storage/cardImages";
+import { ImageConflictError, persistCardImage, type GenerationSource } from "@/lib/storage/cardImages";
 
 export interface BatchImageJobItem {
   cardId: string;
@@ -46,13 +46,18 @@ export function getBatchImageJob(jobId: string): BatchImageJobState | null {
   return batchJobs.get(jobId) ?? null;
 }
 
+function generationSource({ word, imagePrompt, activeImageId }: GenerationSource): GenerationSource {
+  return { word, imagePrompt, activeImageId };
+}
+
 export async function generateImageForCard(params: {
   cardId: string;
   promptOverride?: string;
   aspectRatio?: "1:1" | "3:4" | "4:3";
+  queuedSource?: GenerationSource;
 }) {
   const card = await prisma.cardItem.findUnique({
-    where: { id: params.cardId },
+    where: { id: params.cardId, ...params.queuedSource },
     include: {
       project: {
         include: { stylePreset: true },
@@ -61,6 +66,7 @@ export async function generateImageForCard(params: {
   });
 
   if (!card) {
+    if (params.queuedSource) throw new ImageConflictError();
     throw new Error("词卡不存在");
   }
 
@@ -89,6 +95,7 @@ export async function generateImageForCard(params: {
     model: result.modelUsed,
     promptUsed: fullPrompt,
     imagePrompt: subject,
+    expected: generationSource(card),
   });
 }
 
@@ -108,6 +115,7 @@ export async function startBatchImageGeneration(params: {
     include: {
       cards: {
         orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
+        select: { id: true, word: true, imagePrompt: true, activeImageId: true },
       },
     },
   });
@@ -153,7 +161,7 @@ export async function startBatchImageGeneration(params: {
   void runWithConcurrency(
     targetCards,
     async (card) => {
-      return generateImageForCard({ cardId: card.id, aspectRatio: "1:1" });
+      return generateImageForCard({ cardId: card.id, aspectRatio: "1:1", queuedSource: generationSource(card) });
     },
     {
       concurrency,
@@ -173,7 +181,7 @@ export async function startBatchImageGeneration(params: {
           let message = res.error || "生成失败";
           try {
             await prisma.cardItem.updateMany({
-              where: { id: item.cardId, activeImageId: card.activeImageId },
+              where: { id: item.cardId, ...generationSource(card) },
               data: { status: "error" },
             });
           } catch {
