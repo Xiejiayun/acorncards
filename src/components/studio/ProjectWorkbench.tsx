@@ -20,6 +20,7 @@ import {
   type PhonicsChunkType,
 } from "@/lib/phonics/schema";
 import type { BatchImageJobState } from "@/lib/ai/imageService";
+import { GenerationSourceSchema, GenerationTargetsSchema, ImageSelectionSchema, selectImageTargets } from "@/lib/ai/imageSources";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import type { ArtworkAction } from "./ArtLabTab";
 import type { ExportState } from "./GrowthExportPanel";
@@ -89,23 +90,24 @@ type StudioTab = "vocab" | "art" | "design" | "export";
 
 const CHUNK_CYCLE: PhonicsChunkType[] = ["consonant", "vowel", "silent"];
 
-function requestArtwork(cardId: string, action: ArtworkAction) {
-  const url = `/api/cards/${cardId}`;
+function requestArtwork(saved: WorkbenchCard, action: ArtworkAction) {
+  const url = `/api/cards/${saved.id}`;
   if (action.kind === "upload") {
     const body = new FormData();
     body.append("file", action.file);
+    body.append("expected", JSON.stringify(ImageSelectionSchema.parse(saved)));
     return fetch(`${url}/upload-image`, { method: "POST", body });
   }
   const headers = { "Content-Type": "application/json" };
   if (action.kind === "generate") {
     return fetch(`${url}/generate-image`, {
       method: "POST", headers,
-      body: JSON.stringify({ promptOverride: action.prompt, aspectRatio: "1:1" }),
+      body: JSON.stringify({ promptOverride: action.prompt, aspectRatio: "1:1", expected: GenerationSourceSchema.parse(saved) }),
     });
   }
   return fetch(url, {
     method: "PATCH", headers,
-    body: JSON.stringify({ activeImageId: action.imageId, status: "ready" }),
+    body: JSON.stringify({ activeImageId: action.imageId, status: "ready", expected: CardContentSchema.parse(saved) }),
     signal: AbortSignal.timeout(15000),
   });
 }
@@ -274,12 +276,13 @@ export function ProjectWorkbench({
     setStartingBatch(true);
     setBanner(null);
     try {
+      const targets = { onlyMissing: options.onlyMissing ?? true, cardIds: options.cardIds };
       const res = await fetch(`/api/projects/${project.id}/generate-images`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          onlyMissing: options.onlyMissing ?? true,
-          cardIds: options.cardIds,
+          ...targets,
+          expectedCards: GenerationTargetsSchema.parse(selectImageTargets(savedCards, targets)),
           concurrency: batchConcurrency,
           interItemDelayMs: 800,
         }),
@@ -309,11 +312,13 @@ export function ProjectWorkbench({
   async function handleArtwork(cardId: string, action: ArtworkAction) {
     if (artworkLocked || artworkActions[cardId]) return;
     if (action.kind === "generate" && unsavedWords.has(cardId)) return;
+    const saved = savedCards.find((card) => card.id === cardId);
+    if (!saved) return;
     setArtworkActions((current) => ({ ...current, [cardId]: action.kind }));
     setBanner(null);
     const label = { generate: "生成插画", upload: "上传插画", select: "切换插画" }[action.kind];
     try {
-      const response = await requestArtwork(cardId, action);
+      const response = await requestArtwork(saved, action);
       const { card, error } = await response.json() as { card?: WorkbenchCard; error?: string };
       if (!response.ok || !card || card.id !== cardId || !card.images?.some((image) => image.id === card.activeImageId) ||
           (action.kind === "select" && card.activeImageId !== action.imageId)) {

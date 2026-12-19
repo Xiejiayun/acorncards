@@ -6,7 +6,8 @@ import {
   createImageProvider,
 } from "@/lib/ai/image";
 import { runWithConcurrency } from "@/lib/queue/batchQueue";
-import { ImageConflictError, persistCardImage, type GenerationSource } from "@/lib/storage/cardImages";
+import { ImageConflictError, persistCardImage } from "@/lib/storage/cardImages";
+import { GenerationSourceSchema, selectImageTargets, type GenerationSource, type GenerationTargets } from "./imageSources";
 
 export interface BatchImageJobItem {
   cardId: string;
@@ -46,18 +47,14 @@ export function getBatchImageJob(jobId: string): BatchImageJobState | null {
   return batchJobs.get(jobId) ?? null;
 }
 
-function generationSource({ word, imagePrompt, activeImageId }: GenerationSource): GenerationSource {
-  return { word, imagePrompt, activeImageId };
-}
-
 export async function generateImageForCard(params: {
   cardId: string;
   promptOverride?: string;
   aspectRatio?: "1:1" | "3:4" | "4:3";
-  queuedSource?: GenerationSource;
+  expected?: GenerationSource;
 }) {
   const card = await prisma.cardItem.findUnique({
-    where: { id: params.cardId, ...params.queuedSource },
+    where: { id: params.cardId, ...params.expected },
     include: {
       project: {
         include: { stylePreset: true },
@@ -66,7 +63,7 @@ export async function generateImageForCard(params: {
   });
 
   if (!card) {
-    if (params.queuedSource) throw new ImageConflictError();
+    if (params.expected) throw new ImageConflictError();
     throw new Error("词卡不存在");
   }
 
@@ -94,21 +91,18 @@ export async function generateImageForCard(params: {
     model: result.modelUsed,
     promptUsed: fullPrompt,
     imagePrompt: subject,
-    expected: generationSource(card),
+    expected: GenerationSourceSchema.parse(card),
   });
 }
 
 export async function startBatchImageGeneration(params: {
   projectId: string;
   cardIds?: string[];
+  expectedCards?: GenerationTargets;
   onlyMissing?: boolean;
   concurrency?: number;
   interItemDelayMs?: number;
 }): Promise<BatchImageJobState> {
-  // Validate provider credentials upfront so users get immediate feedback
-  const settings = await getAppSettings();
-  createImageProvider(settings);
-
   const project = await prisma.project.findUnique({
     where: { id: params.projectId },
     include: {
@@ -123,18 +117,21 @@ export async function startBatchImageGeneration(params: {
     throw new Error("项目不存在");
   }
 
-  let targetCards = project.cards;
-  if (params.cardIds && params.cardIds.length > 0) {
-    const idSet = new Set(params.cardIds);
-    targetCards = targetCards.filter((c) => idSet.has(c.id));
-  } else if (params.onlyMissing) {
-    targetCards = targetCards.filter((c) => !c.activeImageId);
+  const targetCards = selectImageTargets(project.cards, params);
+  if (params.expectedCards) {
+    const sources = new Map(params.expectedCards.map((card) => [card.id, card]));
+    if (targetCards.length !== params.expectedCards.length || targetCards.some((card) => {
+      const expected = sources.get(card.id);
+      return !expected || expected.word !== card.word || expected.imagePrompt !== card.imagePrompt ||
+        expected.activeImageId !== card.activeImageId;
+    })) throw new ImageConflictError();
   }
 
   if (targetCards.length === 0) {
     throw new Error("没有需要生成插画的词卡");
   }
 
+  createImageProvider(await getAppSettings());
   const concurrency = Math.max(1, Math.min(params.concurrency ?? 1, 3));
   const interItemDelayMs = Math.max(0, params.interItemDelayMs ?? 800);
 
@@ -160,7 +157,7 @@ export async function startBatchImageGeneration(params: {
   void runWithConcurrency(
     targetCards,
     async (card) => {
-      return generateImageForCard({ cardId: card.id, aspectRatio: "1:1", queuedSource: generationSource(card) });
+      return generateImageForCard({ cardId: card.id, aspectRatio: "1:1", expected: GenerationSourceSchema.parse(card) });
     },
     {
       concurrency,
@@ -180,7 +177,7 @@ export async function startBatchImageGeneration(params: {
           let message = res.error || "生成失败";
           try {
             await prisma.cardItem.updateMany({
-              where: { id: item.cardId, ...generationSource(card) },
+              where: { id: item.cardId, ...GenerationSourceSchema.parse(card) },
               data: { status: "error" },
             });
           } catch {

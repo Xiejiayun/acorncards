@@ -118,6 +118,38 @@ async function saveReorderedDraft(page: Page, projectId: string) {
   console.log("Passed: a second tab kept its draft without overwriting the saved meaning or replacing the deck.");
 }
 
+async function selectArtwork(page: Page) {
+  const other = await page.context().newPage();
+  const errors: string[] = [];
+  other.on("pageerror", (error) => errors.push(error.message));
+  const conflict = async (url: string, action: () => Promise<void>) => {
+    const [response] = await Promise.all([other.waitForResponse(url), action()]);
+    assert.equal(response.status(), 409, url);
+    await other.getByRole("alert").filter({ hasText: "已变化" }).waitFor();
+  };
+  try {
+    await other.goto(page.url(), { waitUntil: "networkidle" });
+    await other.getByRole("button", { name: /画风与生图/ }).click();
+    const oldSelection = other.getByRole("button", { name: "#1 pear 插画版本 v2", pressed: true });
+    await oldSelection.waitFor();
+    await page.getByRole("button", { name: "#1 pear 插画版本 v1" }).click();
+    await page.getByRole("button", { name: "#1 pear 插画版本 v1", pressed: true }).waitFor();
+    await conflict("**/api/cards/*", () => oldSelection.click());
+    const buffer = await oldSelection.screenshot();
+    await conflict("**/api/cards/*/upload-image", () => other.getByLabel("上传本地图 #1 pear")
+      .setInputFiles({ name: "stale.png", mimeType: "image/png", buffer }));
+    await conflict("**/api/projects/*/generate-images", () => other.getByRole("button", { name: "全部重绘" }).click());
+    const prompt = other.getByLabel("插画提示词 #1 pear");
+    await prompt.fill("draft pear");
+    await conflict("**/api/cards/*/generate-image", () => other.getByRole("button", { name: "单张重绘" }).click());
+    assert.equal(await prompt.inputValue(), "draft pear");
+    assert.deepEqual(errors, []);
+  } finally {
+    await other.close();
+  }
+  console.log("Passed: stale selection, upload, batch and single generation rejected without losing the prompt draft.");
+}
+
 async function createDeck(page: Page) {
   await page.goto("/", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "新建自定义词卡项目" }).click();
@@ -158,8 +190,7 @@ async function createDeck(page: Page) {
     await upload.setInputFiles({ name: `art-${version}.png`, mimeType: "image/png", buffer });
     await page.getByRole("button", { name: `#1 pear 插画版本 v${version}`, pressed: true }).waitFor();
   }
-  await page.getByRole("button", { name: "#1 pear 插画版本 v1" }).click();
-  await page.getByRole("button", { name: "#1 pear 插画版本 v1", pressed: true }).waitFor();
+  await selectArtwork(page);
   await page.reload();
   await page.getByRole("button", { name: "英音 UK", pressed: true }).waitFor();
   await page.getByRole("link", { name: "开始学习与复习" }).click();

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
+import { GenerationTargetsSchema } from "@/lib/ai/imageSources";
+import { ImageConflictError } from "@/lib/storage/cardImages";
 import {
   getBatchImageJob,
   startBatchImageGeneration,
@@ -8,6 +10,7 @@ import {
 
 const StartBatchSchema = z.object({
   cardIds: z.array(z.string()).optional(),
+  expectedCards: GenerationTargetsSchema.optional(),
   onlyMissing: z.boolean().default(true),
   concurrency: z.number().int().min(1).max(3).default(1),
   interItemDelayMs: z.number().int().min(0).max(10000).default(800),
@@ -52,7 +55,7 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
-    const body = await request.json().catch(() => ({}));
+    const body = request.body ? await request.json().catch(() => null) : {};
     const parsed = StartBatchSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -63,14 +66,14 @@ export async function POST(
 
     const job = await startBatchImageGeneration({
       projectId: id,
-      cardIds: parsed.data.cardIds,
-      onlyMissing: parsed.data.onlyMissing,
-      concurrency: parsed.data.concurrency,
-      interItemDelayMs: parsed.data.interItemDelayMs,
+      ...parsed.data,
     });
 
     return NextResponse.json({ job }, { status: 202 });
   } catch (error) {
+    if (error instanceof ImageConflictError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("POST /api/projects/[id]/generate-images error:", error);
     return NextResponse.json(
       {
