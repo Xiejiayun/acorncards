@@ -16,12 +16,22 @@ async function checkStudio(page: Page, projectId: string) {
   const previous = page.getByRole("button", { name: "上一张词卡", exact: true });
   const next = page.getByRole("button", { name: "下一张词卡", exact: true });
   const listen = page.getByRole("button", { name: /^试听 / });
-  for (const width of [320, 375, 768, 1440]) {
+  const steps = page.getByRole("group", { name: "工坊步骤" }).getByRole("button");
+  assert.equal(await steps.count(), 4);
+  for (const width of [320, 375, 640, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 844 });
     for (const large of [false, true]) {
       await setReadingSize(page, large);
       const context = `studio ${width}px / large=${large}`;
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, context);
+      const readable = await steps.evaluateAll((buttons) => buttons.every((button) => {
+        const label = button.firstElementChild;
+        const icon = label?.querySelector("svg");
+        return label && icon && icon.getBoundingClientRect().width >= 15 &&
+          label.clientHeight <= parseFloat(getComputedStyle(label).lineHeight) + 1 &&
+          button.scrollWidth <= button.clientWidth + 1;
+      }));
+      assert.ok(readable, `${context}: step titles should stay on one line with full-size icons`);
       for (const control of [previous, picker, next, listen]) {
         const box = await control.boundingBox();
         assert.ok(box && box.width > 0 && box.x >= 0 && box.x + box.width <= width, `${context}: ${control}`);
@@ -94,7 +104,7 @@ async function checkStudio(page: Page, projectId: string) {
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   assert.ok(await page.getByLabel(/^上传本地图 #1 /).evaluate((field) => field === document.activeElement));
-  console.log("Passed: studio previews and artwork at 4 widths × 2 reading sizes, gallery and keyboard upload focus.");
+  console.log("Passed: studio navigation and previews at 6 widths, artwork at 4 widths, both sizes, gallery and upload focus.");
   await checkVocabulary(page, cardCount);
 }
 

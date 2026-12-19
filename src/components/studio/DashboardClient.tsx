@@ -729,7 +729,7 @@ export function DashboardClient({
                     <div className="flex items-start justify-between gap-2">
                       <Link
                         href={`/projects/${project.id}`}
-                        className="font-bold text-ink-brown transition-colors hover:text-forest-green"
+                        className="min-w-0 font-bold text-ink-brown transition-colors [overflow-wrap:anywhere] hover:text-forest-green"
                       >
                         {project.title}
                       </Link>
