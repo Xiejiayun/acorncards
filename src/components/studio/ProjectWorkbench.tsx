@@ -22,6 +22,7 @@ import {
 import type { BatchImageJobState } from "@/lib/ai/imageService";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { getLearningProfile } from "@/lib/vocab/learningProfiles";
+import { CardContentSchema } from "@/lib/vocab/cardContent";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
 import { acknowledgeDraft, applyCardDraft, mergeArtwork, type CardDraft, type CardDrafts } from "./cardDrafts";
 import {
@@ -116,6 +117,7 @@ export function ProjectWorkbench({
   const [newWord, setNewWord] = useState("");
   const [addingWord, setAddingWord] = useState(false);
   const [reordering, setReordering] = useState(false);
+  const [deletingCardId, setDeletingCardId] = useState<string | null>(null);
   const [savingCardIds, setSavingCardIds] = useState(new Set<string>());
   const [generatingCardId, setGeneratingCardId] = useState<string | null>(null);
   const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
@@ -123,6 +125,8 @@ export function ProjectWorkbench({
   const [batchConcurrency, setBatchConcurrency] = useState<1 | 2 | 3>(1);
   const [startingBatch, setStartingBatch] = useState(false);
   const [generatingAudio, setGeneratingAudio] = useState(false);
+  const cardWorkPending = addingWord || reordering || savingCardIds.size > 0 || !!generatingCardId ||
+    !!uploadingCardId || startingBatch || !!(batchJob && !batchJob.done) || generatingAudio;
   const [showFullDeckGallery, setShowFullDeckGallery] = useState(false);
   const [galleryCount, setGalleryCount] = useState(12);
   const [designSaveState, setDesignSaveState] = useState<"saved" | "saving" | "error">("saved");
@@ -164,7 +168,7 @@ export function ProjectWorkbench({
     if (!res.ok) return;
     const data = (await res.json()) as { project?: WorkbenchProject };
     const updates = data.project?.cards;
-    if (updates) setSavedCards((current) => mergeArtwork(current, updates));
+    if (updates) setSavedCards((current) => mergeArtwork(current, updates, true));
   }
 
   useEffect(() => {
@@ -345,8 +349,7 @@ export function ProjectWorkbench({
     e.preventDefault();
     if (generating) return;
     if (replaceExisting) {
-      if (addingWord || savingCardIds.size || generatingCardId || uploadingCardId ||
-          startingBatch || (batchJob && !batchJob.done) || generatingAudio) {
+      if (cardWorkPending || deletingCardId) {
         setBanner({ tone: "error", text: "请等待词卡及素材处理完成后再覆盖词表。" });
         return;
       }
@@ -510,14 +513,42 @@ export function ProjectWorkbench({
   }
 
   async function handleDeleteCard(cardId: string) {
-    const res = await fetch(`/api/cards/${cardId}`, { method: "DELETE" });
-    if (res.ok) {
-      setSavedCards((prev) => prev.filter((c) => c.id !== cardId));
+    if (deletingCardId || cardWorkPending || generating) return;
+    const index = savedCards.findIndex((card) => card.id === cardId);
+    const saved = savedCards[index];
+    if (!saved) return;
+    const editedWord = drafts[cardId]?.word?.trim();
+    const rename = editedWord && editedWord !== saved.word ? `（草稿名「${editedWord}」）` : "";
+    if (!window.confirm(
+      `删除第 ${index + 1} 张词卡「${saved.word}」${rename}？这张词卡、未保存的修改及关联的插画和配音将从项目中移除，无法撤销。`
+    )) return;
+
+    setDeletingCardId(cardId);
+    setBanner(null);
+    try {
+      const response = await fetch(`/api/cards/${cardId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(CardContentSchema.parse(saved)),
+      });
+      if (!response.ok) {
+        const stale = response.status === 409 || response.status === 404;
+        setBanner({ tone: "error", text: stale
+          ? "词卡已更改或不存在。请先保留草稿，刷新后再核对。"
+          : "删除词卡失败，修改已保留，请重试。" });
+        return;
+      }
+      setSavedCards((prev) => prev.filter((card) => card.id !== cardId));
       setDrafts((prev) => {
         const next = { ...prev };
         delete next[cardId];
         return next;
       });
+      setBanner({ tone: "success", text: `已删除词卡「${saved.word}」。` });
+    } catch {
+      setBanner({ tone: "error", text: "无法确认删除结果，修改已保留，请检查连接后重试。" });
+    } finally {
+      setDeletingCardId(null);
     }
   }
 
@@ -708,7 +739,7 @@ export function ProjectWorkbench({
               <button
                 key={tab.id}
                 type="button"
-                disabled={generating && replaceExisting && !isActive}
+                disabled={(!!deletingCardId || (generating && replaceExisting)) && !isActive}
                 onClick={() => setActiveTab(tab.id)}
                 aria-pressed={isActive}
                 className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left transition-all ${
@@ -776,6 +807,8 @@ export function ProjectWorkbench({
           setNewWord={setNewWord}
           addingWord={addingWord}
           reordering={reordering}
+          deletingCardId={deletingCardId}
+          deleteBlocked={cardWorkPending || generating}
           onAddSingleCard={handleAddSingleCard}
           savingCardIds={savingCardIds}
           drafts={drafts}

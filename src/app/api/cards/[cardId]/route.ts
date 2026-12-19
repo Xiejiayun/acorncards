@@ -3,23 +3,16 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { lookupIpa } from "@/lib/dict/ipaLookup";
+import { CardContentSchema } from "@/lib/vocab/cardContent";
 import {
   heuristicPhonicsSplit,
   PhonicsSyllableSchema,
   validatePhonicsMatch,
 } from "@/lib/phonics/schema";
 
-const UpdateCardSchema = z.object({
+const UpdateCardSchema = CardContentSchema.omit({ phonicsJson: true }).partial().extend({
   word: z.string().trim().min(1).optional(),
-  phoneticUS: z.string().optional(),
-  phoneticUK: z.string().optional(),
   syllables: z.array(PhonicsSyllableSchema).optional(),
-  meaningZh: z.string().optional(),
-  partOfSpeech: z.string().optional(),
-  exampleEn: z.string().optional(),
-  exampleZh: z.string().optional(),
-  imagePrompt: z.string().optional(),
-  activeImageId: z.string().nullable().optional(),
   status: z.enum(["draft", "ready", "error"]).optional(),
   reverifyIpa: z.boolean().optional(),
   autoSplitPhonics: z.boolean().optional(),
@@ -98,12 +91,24 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ cardId: string }> }
 ) {
   try {
     const { cardId } = await context.params;
-    await prisma.cardItem.delete({ where: { id: cardId } });
+    const expected = request.body
+      ? CardContentSchema.safeParse(await request.json().catch(() => null))
+      : undefined;
+    if (expected && !expected.success) {
+      return NextResponse.json({ error: "待删除的词卡信息不完整" }, { status: 400 });
+    }
+    const { count } = await prisma.cardItem.deleteMany({ where: { id: cardId, ...expected?.data } });
+    if (!count) {
+      const exists = await prisma.cardItem.findUnique({ where: { id: cardId }, select: { id: true } });
+      return exists
+        ? NextResponse.json({ error: "词卡内容已变化，未删除" }, { status: 409 })
+        : NextResponse.json({ error: "词卡不存在" }, { status: 404 });
+    }
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("DELETE /api/cards/[cardId] error:", error);
