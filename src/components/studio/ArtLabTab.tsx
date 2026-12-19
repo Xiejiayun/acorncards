@@ -17,6 +17,8 @@ export interface ArtLabTabProps {
   illustratedCount: number;
   failedCards: WorkbenchCard[];
   batchJob: BatchImageJobState | null;
+  batchPaused: boolean;
+  onResumeBatch: () => void;
   batchConcurrency: 1 | 2 | 3;
   setBatchConcurrency: (v: 1 | 2 | 3) => void;
   startingBatch: boolean;
@@ -35,6 +37,8 @@ export function ArtLabTab({
   illustratedCount,
   failedCards,
   batchJob,
+  batchPaused,
+  onResumeBatch,
   batchConcurrency,
   setBatchConcurrency,
   startingBatch,
@@ -134,11 +138,15 @@ export function ArtLabTab({
         {batchJob && (
           <div className="mt-4 rounded-2xl border border-cream-border bg-cream-paper p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-acorn-brown">
-              <span>
+              {batchPaused ? (
+                <button type="button" onClick={onResumeBatch} className="rounded-lg bg-forest-green px-3 py-2 text-white">
+                  继续查询进度
+                </button>
+              ) : <span role="status">
                 {batchJob.done
                   ? `批量生图已完成（并发度 ${batchJob.concurrency}）：成功 ${batchJob.completed} 张，失败 ${batchJob.failed} 张`
                   : `正在生成插画（并发度 ${batchJob.concurrency}）：已完成 ${batchJob.completed + batchJob.failed} / ${batchJob.total}`}
-              </span>
+              </span>}
               <span>
                 {Math.round(
                   ((batchJob.completed + batchJob.failed) /

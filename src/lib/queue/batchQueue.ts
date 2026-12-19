@@ -81,7 +81,7 @@ export async function runWithConcurrency<TInput, TOutput>(
     interItemDelayMs?: number;
     retry?: RetryOptions;
     onItemStart?: (item: TInput, index: number) => void;
-    onItemFinish?: (result: BatchTaskResult<TOutput>, item: TInput) => void;
+    onItemFinish?: (result: BatchTaskResult<TOutput>, item: TInput) => void | Promise<void>;
   } = {}
 ): Promise<Array<BatchTaskResult<TOutput>>> {
   const concurrency = Math.max(1, Math.min(options.concurrency ?? 1, 3));
@@ -109,18 +109,15 @@ export async function runWithConcurrency<TInput, TOutput>(
           () => worker(item, current),
           options.retry
         );
-        const res: BatchTaskResult<TOutput> = { index: current, ok: true, value };
-        results[current] = res;
-        options.onItemFinish?.(res, item);
+        results[current] = { index: current, ok: true, value };
       } catch (error) {
-        const res: BatchTaskResult<TOutput> = {
+        results[current] = {
           index: current,
           ok: false,
           error: error instanceof Error ? error.message : String(error),
         };
-        results[current] = res;
-        options.onItemFinish?.(res, item);
       }
+      await options.onItemFinish?.(results[current], item);
     }
   }
 

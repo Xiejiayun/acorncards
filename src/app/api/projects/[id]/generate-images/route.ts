@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { prisma } from "@/lib/db/prisma";
 import {
   getBatchImageJob,
   startBatchImageGeneration,
@@ -12,7 +13,8 @@ const StartBatchSchema = z.object({
   interItemDelayMs: z.number().int().min(0).max(10000).default(800),
 });
 
-export async function GET(request: Request) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+  const { id } = await context.params;
   const url = new URL(request.url);
   const jobId = url.searchParams.get("jobId");
   if (!jobId) {
@@ -20,11 +22,28 @@ export async function GET(request: Request) {
   }
 
   const job = getBatchImageJob(jobId);
-  if (!job) {
+  if (!job || job.projectId !== id) {
     return NextResponse.json({ error: "任务不存在或已过期" }, { status: 404 });
   }
 
-  return NextResponse.json({ job });
+  const since = url.searchParams.get("since");
+  if (since === null) return NextResponse.json({ job });
+  const finished = Number(since);
+  if (!Number.isInteger(finished) || finished < 0 || finished > job.completed + job.failed) {
+    return NextResponse.json({ error: "无效的任务进度" }, { status: 400 });
+  }
+  const cardIds = job.items.filter((item) => (item.finishedOrder ?? 0) > finished).map((item) => item.cardId);
+  if (!cardIds.length) return NextResponse.json({ job, artwork: [] });
+
+  const snapshot = structuredClone(job);
+  const artwork = await prisma.cardItem.findMany({
+    where: { projectId: id, id: { in: cardIds } },
+    select: {
+      id: true, imagePrompt: true, status: true, activeImageId: true,
+      images: { orderBy: { createdAt: "desc" } },
+    },
+  });
+  return NextResponse.json({ job: snapshot, artwork });
 }
 
 export async function POST(

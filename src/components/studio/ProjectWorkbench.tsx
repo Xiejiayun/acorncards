@@ -24,7 +24,7 @@ import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 import { CardContentSchema } from "@/lib/vocab/cardContent";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
-import { acknowledgeDraft, applyCardDraft, mergeArtwork, type CardDraft, type CardDrafts } from "./cardDrafts";
+import { acknowledgeDraft, applyCardDraft, mergeArtwork, type CardArtwork, type CardDraft, type CardDrafts } from "./cardDrafts";
 import {
   designConfigToQueryString,
   normalizeCardDesign,
@@ -122,6 +122,7 @@ export function ProjectWorkbench({
   const [generatingCardId, setGeneratingCardId] = useState<string | null>(null);
   const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
   const [batchJob, setBatchJob] = useState<BatchImageJobState | null>(null);
+  const [batchPaused, setBatchPaused] = useState(false);
   const [batchConcurrency, setBatchConcurrency] = useState<1 | 2 | 3>(1);
   const [startingBatch, setStartingBatch] = useState(false);
   const [generatingAudio, setGeneratingAudio] = useState(false);
@@ -163,35 +164,53 @@ export function ProjectWorkbench({
     [cardDesign]
   );
 
-  async function refreshProjectCards() {
-    const res = await fetch(`/api/projects/${project.id}`);
-    if (!res.ok) return;
-    const data = (await res.json()) as { project?: WorkbenchProject };
-    const updates = data.project?.cards;
-    if (updates) setSavedCards((current) => mergeArtwork(current, updates, true));
-  }
-
   useEffect(() => {
-    if (!batchJob || batchJob.done) return;
-    const timer = setInterval(async () => {
-      const res = await fetch(
-        `/api/projects/${project.id}/generate-images?jobId=${encodeURIComponent(batchJob.jobId)}`
-      );
-      if (!res.ok) return;
-      const data = (await res.json()) as { job?: BatchImageJobState };
-      if (data.job) {
-        setBatchJob(data.job);
-        await refreshProjectCards();
+    if (!batchJob || batchJob.done || batchPaused) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      const query = new URLSearchParams({
+        jobId: batchJob.jobId,
+        since: String(batchJob.completed + batchJob.failed),
+      });
+      try {
+        const response = await fetch(`/api/projects/${project.id}/generate-images?${query}`, {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 404) {
+          setBatchJob(null);
+          setBanner({ tone: "error", text: "生图任务不存在或已过期，已停止查询。请保存草稿并刷新核对插画，再决定是否重新生成。" });
+          return;
+        }
+        if (!response.ok) throw new Error("未能查询进度");
+        const { job, artwork } = await response.json() as { job: BatchImageJobState; artwork: CardArtwork[] };
+        if (controller.signal.aborted) return;
+        if (job?.jobId !== batchJob.jobId || job.projectId !== project.id || !Array.isArray(artwork)) {
+          throw new Error("无效的任务进度");
+        }
+        if (artwork.length) setSavedCards((current) => mergeArtwork(current, artwork, true));
+        setBatchJob(job);
+        if (job.done) setBanner({
+          tone: job.failed ? "error" : "success",
+          text: `插画生成结束：成功 ${job.completed} 张，失败 ${job.failed} 张。${job.failed ? "可在「画风与生图」重试失败项。" : ""}`,
+        });
+      } catch {
+        if (controller.signal.aborted) return;
+        setBatchPaused(true);
+        setBanner({ tone: "error", text: "暂时无法查询生图进度，后台任务可能仍在运行。请在「画风与生图」继续查询，无需重新生成。" });
       }
     }, 1800);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchJob?.jobId, batchJob?.done, project.id]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [batchJob, batchPaused, project.id]);
 
   async function handleStartBatchImages(options: {
     onlyMissing?: boolean;
     cardIds?: string[];
   }) {
+    if (startingBatch || (batchJob && !batchJob.done)) return;
     setStartingBatch(true);
     setBanner(null);
     try {
@@ -827,6 +846,11 @@ export function ProjectWorkbench({
           illustratedCount={illustratedCount}
           failedCards={failedCards}
           batchJob={batchJob}
+          batchPaused={batchPaused}
+          onResumeBatch={() => {
+            setBatchPaused(false);
+            setBanner(null);
+          }}
           batchConcurrency={batchConcurrency}
           setBatchConcurrency={setBatchConcurrency}
           startingBatch={startingBatch}

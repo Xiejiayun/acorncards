@@ -5,6 +5,18 @@ import {
 } from "@/lib/queue/batchQueue";
 
 describe("Bounded-Concurrency Queue & Exponential Backoff", () => {
+  it("waits for async completion work before advancing to the next item", async () => {
+    const events: string[] = [];
+    await runWithConcurrency([1, 2], async (item) => events.push(`start ${item}`), {
+      concurrency: 1,
+      onItemFinish: async (_result, item) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        events.push(`finish ${item}`);
+      },
+    });
+    expect(events).toEqual(["start 1", "finish 1", "start 2", "finish 2"]);
+  });
+
   it("caps active workers at configured concurrency (max 2)", async () => {
     let active = 0;
     let peakActive = 0;

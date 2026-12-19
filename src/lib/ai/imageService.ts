@@ -12,6 +12,7 @@ export interface BatchImageJobItem {
   cardId: string;
   word: string;
   status: "pending" | "running" | "done" | "failed";
+  finishedOrder?: number;
   imageAssetId?: string;
   filePath?: string;
   error?: string;
@@ -182,7 +183,7 @@ export async function startBatchImageGeneration(params: {
       onItemStart: (_card, idx) => {
         state.items[idx].status = "running";
       },
-      onItemFinish: (res) => {
+      onItemFinish: async (res, card) => {
         const item = state.items[res.index];
         if (res.ok && res.value) {
           item.status = "done";
@@ -190,21 +191,26 @@ export async function startBatchImageGeneration(params: {
           item.filePath = res.value.imageAsset.filePath;
           state.completed += 1;
         } else {
-          item.status = "failed";
-          item.error = res.error || "生成失败";
-          state.failed += 1;
-          void prisma.cardItem
-            .update({
-              where: { id: item.cardId },
+          let message = res.error || "生成失败";
+          try {
+            await prisma.cardItem.updateMany({
+              where: { id: item.cardId, activeImageId: card.activeImageId },
               data: { status: "error" },
-            })
-            .catch(() => {});
+            });
+          } catch {
+            message += "（未能保存失败状态，请核对词卡）";
+          }
+          item.status = "failed";
+          item.error = message;
+          state.failed += 1;
         }
+        item.finishedOrder = state.completed + state.failed;
       },
     }
   ).finally(() => {
     state.done = true;
     state.finishedAt = new Date().toISOString();
+    setTimeout(() => batchJobs.delete(jobId), 30 * 60 * 1000).unref();
   });
 
   return state;
