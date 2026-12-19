@@ -40,9 +40,9 @@ async function fixture() {
   return { projectId: id, cardId, directory, read, upload, generate };
 }
 
-function editDuringGeneration(edit: () => Promise<void>) {
+function mockGeneration(edit?: () => Promise<void>) {
   const generate = vi.fn(async () => {
-    await edit();
+    await edit?.();
     return { buffer: png, mimeType: "image/png" as const, modelUsed: "fixture" };
   });
   vi.spyOn(providers, "createImageProvider").mockReturnValue({ id: "fixture", name: "Mock image generator", generate });
@@ -62,11 +62,22 @@ afterEach(async () => {
 });
 
 describe("Artwork persistence", () => {
+  it("uses the saved prompt only if the caller did not explicitly clear it", async () => {
+    const { cardId, read } = await fixture();
+    mockGeneration();
+    const saved = await generateImageForCard({ cardId });
+    expect(saved.imageAsset.promptUsed).toContain("Subject: red apple.");
+    const cleared = await generateImageForCard({ cardId, promptOverride: "  " });
+    expect(cleared.imageAsset.promptUsed).not.toContain("red apple");
+    expect(cleared.imageAsset.promptUsed).toContain("illustration of apple");
+    expect((await read()).imagePrompt).toContain("illustration of apple");
+  });
+
   it.each(["word", "prompt", "selection"])("does not replace a newer %s during generation", async (change) => {
     const { cardId, directory, read, upload } = await fixture();
     expect((await upload()).status).toBe(201);
     let expected = await read();
-    editDuringGeneration(async () => {
+    mockGeneration(async () => {
       if (change === "selection") {
         expect((await upload()).status).toBe(201);
       } else {
@@ -89,7 +100,7 @@ describe("Artwork persistence", () => {
   it("skips changed queued cards before calling the provider and never marks newer edits as failed", async () => {
     const { projectId, read } = await fixture();
     const next = await prisma.cardItem.create({ data: { projectId, word: "pear", orderIndex: 1 } });
-    const provider = editDuringGeneration(async () => {
+    const provider = mockGeneration(async () => {
       await prisma.cardItem.updateMany({ where: { projectId }, data: { imagePrompt: "new prompt" } });
     });
     const job = await startBatchImageGeneration({ projectId, concurrency: 1, interItemDelayMs: 0 });
@@ -104,7 +115,7 @@ describe("Artwork persistence", () => {
 
   it("keeps unrelated edits while applying a matching generation", async () => {
     const { cardId, read } = await fixture();
-    editDuringGeneration(async () => {
+    mockGeneration(async () => {
       await prisma.cardItem.update({ where: { id: cardId }, data: { meaningZh: "苹果" } });
     });
     const { imageAsset } = await generateImageForCard({ cardId, promptOverride: "new apple" });
