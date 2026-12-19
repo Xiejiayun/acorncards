@@ -1,26 +1,34 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as create } from "@/app/api/projects/route";
-import { PATCH } from "@/app/api/projects/[id]/route";
+import { POST as fromPack } from "@/app/api/projects/from-pack/route";
+import { DELETE, PATCH } from "@/app/api/projects/[id]/route";
 import { getProjectDesignConfig } from "@/lib/ai/settings";
 import { prisma } from "./prisma";
 
 const projects: string[] = [];
 
-async function fixture() {
-  const response = await create(new Request("http://localhost/api/projects", {
-    method: "POST",
-    body: JSON.stringify({ title: `design-${randomUUID()}`, topic: "Office", learningProfile: "work" }),
-  }));
+function post(body: object) {
+  return new Request("http://localhost/api/projects", { method: "POST", body: JSON.stringify(body) });
+}
+
+function remove(id: string) {
+  return DELETE(new Request("http://localhost/api/projects", { method: "DELETE" }), {
+    params: Promise.resolve({ id }),
+  });
+}
+
+async function fixture(title = `design-${randomUUID()}`) {
+  const response = await create(post({ title, topic: "Office", learningProfile: "work" }));
   expect(response.status).toBe(201);
-  const { project: { id } } = await response.json();
+  const { project: { id, slug } } = await response.json();
   projects.push(id);
   const patch = (body: object) => PATCH(
     new Request("http://localhost/api/projects", { method: "PATCH", body: JSON.stringify(body) }),
     { params: Promise.resolve({ id }) },
   );
   const read = () => prisma.project.findUniqueOrThrow({ where: { id } });
-  return { id, patch, read };
+  return { id, slug, patch, read };
 }
 
 afterEach(async () => {
@@ -31,6 +39,74 @@ afterEach(async () => {
 });
 
 describe("Project design persistence", () => {
+  it("allocates distinct slugs for concurrent creations and reuses an available suffix", async () => {
+    const title = `design-${randomUUID()}`;
+    const created = await Promise.all([fixture(title), fixture(title), fixture(title)]);
+    expect(created.map(({ slug }) => slug).sort()).toEqual([title, `${title}-1`, `${title}-2`]);
+    const middle = created.find(({ slug }) => slug === `${title}-1`)!;
+    expect((await remove(middle.id)).status).toBe(200);
+    expect((await fixture(title)).slug).toBe(`${title}-1`);
+  });
+
+  it("creates separate complete copies of the same starter pack concurrently", async () => {
+    const createPack = async () => {
+      const response = await fromPack(post({ packId: "everyday-joy", cardDesign: { template: "meadow" } }));
+      expect(response.status).toBe(201);
+      const { project } = await response.json();
+      projects.push(project.id);
+      expect(project._count.cards).toBe(8);
+      expect(await getProjectDesignConfig(project.id)).toMatchObject({ template: "meadow", fontScale: "large" });
+      return project.slug;
+    };
+    const [first, second] = await Promise.all([createPack(), createPack()]);
+    expect(first).not.toBe(second);
+  });
+
+  it("leaves no partial project if the initial design fails", async () => {
+    const token = randomUUID().replaceAll("-", "");
+    const title = `design-${token}`;
+    const trigger = `fail_create_${token}`;
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER ${trigger} BEFORE INSERT ON AppSetting
+      WHEN NEW.key IN (SELECT 'project_design:' || id FROM Project WHERE title = '${title}')
+      BEGIN SELECT RAISE(ABORT, 'intentional design failure'); END`);
+    try {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await create(post({ title, topic: "Test" }))).status).toBe(500);
+      expect(await prisma.project.count({ where: { title } })).toBe(0);
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigger}`);
+      await prisma.project.deleteMany({ where: { title } });
+    }
+  });
+
+  it("deletes only the selected design and supports legacy projects without settings", async () => {
+    const first = await fixture();
+    const other = await fixture();
+    const key = `project_design:${first.id}`;
+    expect((await remove(first.id)).status).toBe(200);
+    expect(await prisma.appSetting.findUnique({ where: { key } })).toBeNull();
+    expect((await remove(first.id)).status).toBe(404);
+    expect((await getProjectDesignConfig(other.id)).template).toBe("editorial");
+    await prisma.appSetting.delete({ where: { key: `project_design:${other.id}` } });
+    expect((await remove(other.id)).status).toBe(200);
+  });
+
+  it("keeps the project if removing its design fails", async () => {
+    const { id, read } = await fixture();
+    const original = await read();
+    const trigger = `fail_delete_${id}`;
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER ${trigger} BEFORE DELETE ON AppSetting
+      WHEN OLD.key = 'project_design:${id}' BEGIN SELECT RAISE(ABORT, 'intentional design failure'); END`);
+    try {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await remove(id)).status).toBe(500);
+      expect(await read()).toEqual(original);
+      expect((await getProjectDesignConfig(id)).template).toBe("editorial");
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigger}`);
+    }
+  });
+
   it("preserves the selected template and unspecified settings across partial updates", async () => {
     const { id, patch, read } = await fixture();
     const original = await getProjectDesignConfig(id);

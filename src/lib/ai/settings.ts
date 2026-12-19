@@ -123,13 +123,17 @@ export async function updateAppSettings(
   return getAppSettings();
 }
 
+export function projectDesignKey(projectId: string) {
+  return `project_design:${projectId}`;
+}
+
 export async function getProjectDesignConfig(
   projectId: string,
   fallbackTemplate?: string,
   client: Prisma.TransactionClient = prisma
 ): Promise<CardDesignConfig> {
   const row = await client.appSetting.findUnique({
-    where: { key: `project_design:${projectId}` },
+    where: { key: projectDesignKey(projectId) },
   });
   if (row) {
     try {
@@ -155,10 +159,12 @@ export async function saveProjectDesignConfig(
 ): Promise<CardDesignConfig> {
   const existing = await getProjectDesignConfig(projectId, currentTemplate, client);
   const merged = normalizeCardDesign({ ...existing, ...partial, template: partial.template ?? existing.template });
+  const key = projectDesignKey(projectId);
+  const value = JSON.stringify(merged);
   await client.appSetting.upsert({
-    where: { key: `project_design:${projectId}` },
-    update: { value: JSON.stringify(merged) },
-    create: { key: `project_design:${projectId}`, value: JSON.stringify(merged) },
+    where: { key },
+    update: { value },
+    create: { key, value },
   });
   return merged;
 }

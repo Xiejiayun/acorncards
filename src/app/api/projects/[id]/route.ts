@@ -4,24 +4,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import {
   getProjectDesignConfig,
+  projectDesignKey,
   saveProjectDesignConfig,
 } from "@/lib/ai/settings";
-import {
-  CARD_PALETTE_IDS,
-  CARD_TEMPLATE_IDS,
-} from "@/lib/theme/cardTemplates";
-
-const CardDesignSchema = z.object({
-  template: z.enum(CARD_TEMPLATE_IDS).optional(),
-  palette: z.enum(CARD_PALETTE_IDS).optional(),
-  showSoundCues: z.boolean().optional(),
-  showLetterStamp: z.boolean().optional(),
-  showIpa: z.boolean().optional(),
-  showMeaning: z.boolean().optional(),
-  showExample: z.boolean().optional(),
-  showWatermark: z.boolean().optional(),
-  fontScale: z.enum(["compact", "standard", "large"]).optional(),
-});
+import { CardDesignSchema } from "@/lib/theme/cardDesignSchema";
 
 const UpdateProjectSchema = z.object({
   title: z.string().trim().min(1).optional(),
@@ -113,9 +99,15 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    await prisma.project.delete({ where: { id } });
+    await prisma.$transaction([
+      prisma.project.delete({ where: { id } }),
+      prisma.appSetting.deleteMany({ where: { key: projectDesignKey(id) } }),
+    ]);
     return NextResponse.json({ ok: true });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return NextResponse.json({ error: "项目不存在" }, { status: 404 });
+    }
     console.error("DELETE /api/projects/[id] error:", error);
     return NextResponse.json({ error: "删除项目失败" }, { status: 500 });
   }

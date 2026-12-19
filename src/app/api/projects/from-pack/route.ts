@@ -1,34 +1,20 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { ensureDefaultStylePreset, prisma } from "@/lib/db/prisma";
+import { ensureDefaultStylePreset } from "@/lib/db/prisma";
+import { createProjectWithDesign } from "@/lib/db/createProject";
 import { slugify } from "@/lib/paths";
-import { getAppSettings, saveProjectDesignConfig } from "@/lib/ai/settings";
+import { getAppSettings } from "@/lib/ai/settings";
 import { getProfileCardDesign } from "@/lib/vocab/learningProfiles";
 import { getStarterPackById } from "@/lib/vocab/starterPacks";
 import { heuristicPhonicsSplit } from "@/lib/phonics/schema";
 import { verifyVocabEntry } from "@/lib/dict/ipaLookup";
-import {
-  CARD_PALETTE_IDS,
-  CARD_TEMPLATE_IDS,
-  normalizeCardTemplate,
-} from "@/lib/theme/cardTemplates";
-
-const InitialCardDesignSchema = z.object({
-  template: z.enum(CARD_TEMPLATE_IDS).optional(),
-  palette: z.enum(CARD_PALETTE_IDS).optional(),
-  showSoundCues: z.boolean().optional(),
-  showLetterStamp: z.boolean().optional(),
-  showIpa: z.boolean().optional(),
-  showMeaning: z.boolean().optional(),
-  showExample: z.boolean().optional(),
-  showWatermark: z.boolean().optional(),
-  fontScale: z.enum(["compact", "standard", "large"]).optional(),
-});
+import { CardDesignSchema } from "@/lib/theme/cardDesignSchema";
+import { normalizeCardTemplate } from "@/lib/theme/cardTemplates";
 
 const FromPackSchema = z.object({
   packId: z.string().trim().min(1),
   accent: z.enum(["US", "UK"]).optional(),
-  cardDesign: InitialCardDesignSchema.optional(),
+  cardDesign: CardDesignSchema.optional(),
 });
 
 export async function POST(request: Request) {
@@ -50,13 +36,6 @@ export async function POST(request: Request) {
       ensureDefaultStylePreset(),
     ]);
 
-    const baseSlug = slugify(pack.id);
-    let slug = baseSlug;
-    let suffix = 1;
-    while (await prisma.project.findUnique({ where: { slug } })) {
-      slug = `${baseSlug}-${suffix++}`;
-    }
-
     const verifiedCards = pack.items.map((seed) =>
       verifyVocabEntry({
         word: seed.word,
@@ -71,18 +50,13 @@ export async function POST(request: Request) {
       })
     );
 
-    const resolvedTemplate = normalizeCardTemplate(
-      parsed.data.cardDesign?.template ?? pack.recommendedTemplate
-    );
-
-    const project = await prisma.project.create({
+    const project = await createProjectWithDesign({
       data: {
         title: pack.title,
         topic: pack.topic,
         learningProfile: pack.profileId,
-        slug,
+        slug: slugify(pack.id),
         accent: parsed.data.accent ?? settings.defaultAccent,
-        cardTemplate: resolvedTemplate,
         watermarkText: settings.defaultWatermark,
         stylePresetId: defaultPreset.id,
         cards: {
@@ -103,21 +77,12 @@ export async function POST(request: Request) {
           })),
         },
       },
-      include: {
-        stylePreset: true,
-        _count: { select: { cards: true, exportJobs: true } },
-      },
-    });
-
-    await saveProjectDesignConfig(
-      project.id,
-      {
+      cardDesign: {
         ...getProfileCardDesign(pack.profileId),
         template: normalizeCardTemplate(pack.recommendedTemplate),
         ...parsed.data.cardDesign,
       },
-      project.cardTemplate
-    );
+    });
     return NextResponse.json(
       {
         project,
