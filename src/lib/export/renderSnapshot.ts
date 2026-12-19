@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { getProjectDesignConfig } from "@/lib/ai/settings";
+import { parseProjectDesignConfig, projectDesignKey } from "@/lib/ai/settings";
 import { prisma } from "@/lib/db/prisma";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
 import {
@@ -24,8 +24,8 @@ export async function readRenderSnapshot(
   query: Record<string, string | undefined>,
   options: { template?: string; design?: Record<string, unknown>; includeAudio?: boolean } = {}
 ) {
-  const source = await prisma.$transaction(async (client) => {
-    const project = await client.project.findUnique({
+  const [project, setting] = await prisma.$transaction([
+    prisma.project.findUnique({
       where: { id: projectId },
       include: {
         cards: {
@@ -36,14 +36,12 @@ export async function readRenderSnapshot(
           },
         },
       },
-    });
-    if (!project) return null;
-    const saved = await getProjectDesignConfig(project.id, project.cardTemplate, client);
-    return { project, saved };
-  });
-  if (!source) return null;
+    }),
+    prisma.appSetting.findUnique({ where: { key: projectDesignKey(projectId) }, select: { value: true } }),
+  ]);
+  if (!project) return null;
 
-  const { project, saved } = source;
+  const saved = parseProjectDesignConfig(setting?.value, project.cardTemplate);
   const design = parseDesignFromSearchParams(query, normalizeCardDesign({
     ...saved,
     ...options.design,

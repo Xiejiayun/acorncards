@@ -135,9 +135,13 @@ export async function getProjectDesignConfig(
   const row = await client.appSetting.findUnique({
     where: { key: projectDesignKey(projectId) },
   });
-  if (row) {
+  return parseProjectDesignConfig(row?.value, fallbackTemplate);
+}
+
+export function parseProjectDesignConfig(value: string | undefined, fallbackTemplate?: string): CardDesignConfig {
+  if (value) {
     try {
-      const parsed = JSON.parse(row.value) as Partial<CardDesignConfig>;
+      const parsed = JSON.parse(value) as Partial<CardDesignConfig>;
       return normalizeCardDesign({
         ...parsed,
         template: parsed.template ?? (fallbackTemplate as CardDesignConfig["template"]),
