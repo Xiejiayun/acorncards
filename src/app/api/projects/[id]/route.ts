@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
@@ -84,42 +85,23 @@ export async function PATCH(
 
     const { cardDesign, ...projectFields } = parsed.data;
 
-    if (cardDesign?.template && !projectFields.cardTemplate) {
-      projectFields.cardTemplate = cardDesign.template;
-    }
-
-    const project =
-      Object.keys(projectFields).length > 0
-        ? await prisma.project.update({
-            where: { id },
-            data: projectFields,
-            include: { stylePreset: true },
-          })
-        : await prisma.project.findUnique({
-            where: { id },
-            include: { stylePreset: true },
-          });
-
-    if (!project) {
+    const template = cardDesign?.template ?? projectFields.cardTemplate;
+    const project = await prisma.$transaction(async (transaction) => {
+      const updated = await transaction.project.update({
+        where: { id },
+        data: { ...projectFields, cardTemplate: template },
+        include: { stylePreset: true },
+      });
+      const design = cardDesign || template
+        ? await saveProjectDesignConfig(id, { ...cardDesign, template }, updated.cardTemplate, transaction)
+        : await getProjectDesignConfig(id, updated.cardTemplate, transaction);
+      return { ...updated, cardDesign: design };
+    });
+    return NextResponse.json({ project });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
       return NextResponse.json({ error: "项目不存在" }, { status: 404 });
     }
-
-    const savedDesign =
-      cardDesign || projectFields.cardTemplate
-        ? await saveProjectDesignConfig(
-            id,
-            {
-              ...cardDesign,
-              template: cardDesign?.template ?? projectFields.cardTemplate,
-            },
-            project.cardTemplate
-          )
-        : await getProjectDesignConfig(id, project.cardTemplate);
-
-    return NextResponse.json({
-      project: { ...project, cardDesign: savedDesign },
-    });
-  } catch (error) {
     console.error("PATCH /api/projects/[id] error:", error);
     return NextResponse.json({ error: "更新项目失败" }, { status: 500 });
   }
