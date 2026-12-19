@@ -54,7 +54,7 @@ Rules:
 export function buildUserPrompt(req: LLMGenerateVocabRequest): string {
   const profile = getLearningProfile(req.learningProfile);
   const instruction = req.customWords?.length
-    ? `Generate structured English vocabulary cards for these exact words: ${req.customWords.join(", ")}. Preserve the exact spelling of each provided word.`
+    ? `Generate one English vocabulary card for each of these words in order: ${req.customWords.join(", ")}. Preserve the exact spelling and capitalization. Do not add or omit words.`
     : `Generate ${req.count} English vocabulary cards for the topic: "${req.topic}".`;
   return `${instruction}
 Topic context: "${req.topic}". Preferred accent: ${req.accent}.
@@ -310,6 +310,21 @@ export function parseCustomWordInput(rawInput: string): string[] {
   }
 
   return words;
+}
+
+export function matchGeneratedVocab(request: LLMGenerateVocabRequest, items: VocabEntry[]) {
+  if (items.length !== request.count) return null;
+  if (!request.customWords) return items;
+
+  const byWord = new Map(items.map((item) => [item.word, item]));
+  const ordered: VocabEntry[] = [];
+  for (const word of request.customWords) {
+    const entry = byWord.get(word);
+    if (!entry) return null;
+    ordered.push(entry);
+    byWord.delete(word);
+  }
+  return ordered;
 }
 
 export class OfflineVocabError extends Error {}

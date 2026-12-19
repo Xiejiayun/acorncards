@@ -10,7 +10,7 @@ import { POST as addCard } from "@/app/api/projects/[id]/cards/route";
 import { DELETE as deleteCard, PATCH as editCard } from "@/app/api/cards/[cardId]/route";
 import { CardContentSchema } from "@/lib/vocab/cardContent";
 import { lookupIpa } from "@/lib/dict/ipaLookup";
-import { parsePhonicsJson, validatePhonicsMatch } from "@/lib/phonics/schema";
+import { parsePhonicsJson, validatePhonicsMatch, VocabListResponseSchema } from "@/lib/phonics/schema";
 
 function request(body: unknown) {
   return new Request("http://localhost/api/projects", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -231,6 +231,67 @@ describe("Learning profile persistence through project APIs", () => {
     });
     expect(response.status).toBe(200);
     expect(await prisma.cardItem.findUnique({ where: { id: card.id } })).toBeNull();
+  });
+
+  function modelAnswer(words: string[]) {
+    vi.spyOn(llm, "createLLMProvider").mockReturnValue({
+      id: "test", name: "Local vocabulary fixture",
+      async generateVocab() {
+        const items = words.map((word) => ({ word, meaningZh: `释义：${word}` }));
+        return { ...VocabListResponseSchema.parse({ items }), modelUsed: "test", source: "openai-compatible" };
+      },
+    });
+  }
+
+  it.each([
+    { reason: "empty", words: [] },
+    { reason: "missing", words: ["Pear"] },
+    { reason: "extra", words: ["Pear", "ice cream", "apple"] },
+    { reason: "substituted", words: ["Pear", "water"] },
+    { reason: "duplicate", words: ["Pear", "Pear"] },
+    { reason: "recased", words: ["pear", "ice cream"] },
+  ])("leaves the deck intact when the model result is $reason", async ({ words }) => {
+    const { card } = await editableCard();
+    const context = { params: Promise.resolve({ id: card.projectId }) };
+    const read = () => prisma.cardItem.findMany({ where: { projectId: card.projectId } });
+    const original = await read();
+    modelAnswer(words);
+    for (const replaceExisting of [false, true]) {
+      const result = await generateVocab(request({
+        customWordsText: "Pear, ice cream; pear", replaceExisting, expectedCards: original,
+      }), context);
+      expect(result.status).toBe(502);
+      expect((await result.json()).error).toContain("未修改");
+      expect(await read()).toEqual(original);
+    }
+  });
+
+  it("restores custom input order without pairing the wrong definition with a word", async () => {
+    const { card } = await editableCard();
+    const context = { params: Promise.resolve({ id: card.projectId }) };
+    modelAnswer(["ice cream", "Pear"]);
+    const result = await generateVocab(request({
+      customWordsText: "Pear, ice cream; pear", replaceExisting: true, expectedCards: [card],
+    }), context);
+    expect(result.status).toBe(200);
+    const saved = await prisma.cardItem.findMany({ where: { projectId: card.projectId }, orderBy: { orderIndex: "asc" } });
+    expect(saved).toMatchObject([
+      { word: "Pear", meaningZh: "释义：Pear" }, { word: "ice cream", meaningZh: "释义：ice cream" },
+    ]);
+  });
+
+  it("checks model topic counts without rejecting a finite offline pack with a notice", async () => {
+    const { card } = await editableCard();
+    const context = { params: Promise.resolve({ id: card.projectId }) };
+    const payload = { topic: "Fruits 水果", count: 20, replaceExisting: true, expectedCards: [card] };
+    modelAnswer(["apple"]);
+    expect((await generateVocab(request(payload), context)).status).toBe(502);
+    const offline = await generateVocab(request({ ...payload, useOfflineFallback: true }), context);
+    expect(offline.status).toBe(200);
+    const { cards, meta } = await offline.json();
+    expect(cards.length).toBeGreaterThan(0);
+    expect(cards.length).toBeLessThan(payload.count);
+    expect(meta.fallbackNotice).toContain(`内置 ${cards.length} 个词`);
   });
 
   it("checks the displayed contents before invoking a replacement provider even when all IDs match", async () => {

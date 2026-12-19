@@ -7,6 +7,7 @@ import { getAppSettings } from "@/lib/ai/settings";
 import {
   createLLMProvider,
   generateOfflineVocab,
+  matchGeneratedVocab,
   parseCustomWordInput,
   OfflineVocabError,
 } from "@/lib/ai/llm";
@@ -107,7 +108,19 @@ export async function POST(
     let fallbackNotice: string | undefined;
 
     if (llmProvider) {
-      generationResult = await llmProvider.generateVocab(llmRequest);
+      try {
+        generationResult = await llmProvider.generateVocab(llmRequest);
+      } catch (error) {
+        if (!(error instanceof z.ZodError)) throw error;
+        return NextResponse.json({ error: "模型返回的词表格式不完整，未修改原词表。请重试或切换模型。" }, { status: 502 });
+      }
+      const items = matchGeneratedVocab(llmRequest, generationResult.items);
+      if (!items) {
+        const reason = customWords ? "未按原拼写逐一返回输入的词条"
+          : `返回了 ${generationResult.items.length} 个词条，预期 ${llmRequest.count} 个`;
+        return NextResponse.json({ error: `模型${reason}，未修改原词表。请重试或分批生成。` }, { status: 502 });
+      }
+      generationResult = { ...generationResult, items };
     } else {
       generationResult = generateOfflineVocab(llmRequest);
       fallbackNotice =
