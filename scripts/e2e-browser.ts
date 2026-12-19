@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+import { createInterface } from "node:readline";
+import { inflateRawSync } from "node:zlib";
+import { PrismaClient } from "@prisma/client";
+import type { Page } from "playwright";
+import { launchHeadlessBrowser } from "../src/lib/export/browserPool";
+import { DATA_DIR, EXPORTS_DATA_DIR, PROJECTS_DATA_DIR } from "../src/lib/paths";
+
+const title = `e2e-${randomUUID()}`;
+const meaning = "青梨（手动编辑）";
+
+function checkBundle(zip: Buffer) {
+  const end = zip.length - 22;
+  assert.equal(zip.readUInt32LE(end), 0x06054b50);
+  const files = new Map<string, Buffer>();
+  let offset = zip.readUInt32LE(end + 16);
+  while (offset < end) {
+    assert.equal(zip.readUInt32LE(offset), 0x02014b50);
+    const nameLength = zip.readUInt16LE(offset + 28);
+    const name = zip.toString("utf8", offset + 46, offset + 46 + nameLength);
+    const local = zip.readUInt32LE(offset + 42);
+    assert.equal(zip.readUInt32LE(local), 0x04034b50, name);
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const data = zip.subarray(start, start + zip.readUInt32LE(offset + 20));
+    const contents = zip.readUInt16LE(offset + 10) === 8 ? inflateRawSync(data) : data;
+    assert.equal(contents.length, zip.readUInt32LE(offset + 24), name);
+    assert.ok(!files.has(name), `Duplicate ZIP entry: ${name}`);
+    files.set(name, contents);
+    offset += 46 + nameLength + zip.readUInt16LE(offset + 30) + zip.readUInt16LE(offset + 32);
+  }
+  assert.equal(offset, end);
+  assert.equal(files.size, zip.readUInt16LE(end + 10));
+  const names = [...files.keys()];
+  assert.equal(names.filter((name) => name.endsWith(".png")).length, 4);
+  assert.equal(names.filter((name) => name.endsWith(".pdf")).length, 3);
+  assert.ok(names.some((name) => name.endsWith("/01-pear.png")));
+  assert.ok(names.some((name) => name.endsWith("/02-apple.png")));
+  for (const [name, data] of files) {
+    if (name.endsWith(".png")) assert.equal(data.toString("hex", 0, 8), "89504e470d0a1a0a", name);
+    if (name.endsWith(".pdf")) assert.equal(data.toString("ascii", 0, 5), "%PDF-", name);
+  }
+  assert.ok(names.some((name) => name.endsWith(".txt") && files.get(name)?.includes(meaning)));
+}
+
+async function createDeck(page: Page) {
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "新建自定义词卡项目" }).click();
+  assert.equal(await page.getByLabel("词卡品牌水印").inputValue(), title, "Not the isolated database");
+  await page.getByLabel("项目名称").fill(title);
+  await page.getByLabel("学习主题（用于生成词表）").fill("水果");
+  const [created] = await Promise.all([
+    page.waitForResponse("**/api/projects"),
+    page.getByRole("button", { name: "创建并进入工作台" }).click(),
+  ]);
+  assert.equal(created.status(), 201);
+  const { project } = await created.json();
+  assert.equal(project.slug, title);
+  await page.waitForURL(`/projects/${project.id}`);
+  const input = page.getByLabel("快速添加单词");
+  for (const word of ["apple", "pear"]) {
+    await input.fill(word);
+    await input.press("Enter");
+    await page.getByRole("group", { name: `词卡 ${word}（` }).waitFor();
+  }
+  const pear = page.getByRole("group", { name: "词卡 pear（第 2 张）" });
+  await pear.getByLabel("中文释义").fill(meaning);
+  await pear.getByRole("button", { name: /上移词卡/ }).click();
+  await page.getByRole("button", { name: "保存第 1 张修改" }).click();
+  await page.getByText(/已保存词卡「pear」/).waitFor();
+  await page.getByRole("button", { name: "英音 UK" }).click();
+  await page.getByRole("button", { name: "英音 UK", pressed: true }).waitFor();
+  await page.getByRole("button", { name: /画风与生图/ }).click();
+  const upload = page.getByLabel("上传本地图 #1 pear");
+  for (const version of [1, 2]) {
+    const buffer = await page.getByRole("heading", { name: version === 1 ? /pear/ : /apple/ }).screenshot();
+    await upload.setInputFiles({ name: `art-${version}.png`, mimeType: "image/png", buffer });
+    await page.getByRole("button", { name: `#1 pear 插画版本 v${version}`, pressed: true }).waitFor();
+  }
+  await page.getByRole("button", { name: "#1 pear 插画版本 v1" }).click();
+  await page.getByRole("button", { name: "#1 pear 插画版本 v1", pressed: true }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "英音 UK", pressed: true }).waitFor();
+  await page.getByRole("link", { name: "开始学习与复习" }).click();
+  await page.getByRole("button", { name: "专注复习" }).click();
+  await page.getByRole("button", { name: "查看 pear 的答案" }).click();
+  await page.getByRole("region", { name: "专注复习" }).getByText(meaning).waitFor();
+  await page.getByRole("link", { name: "返回编辑" }).click();
+  console.log("Passed: custom deck, reordered draft, saved edits, accent, uploads, history selection and review.");
+  return project.id as string;
+}
+
+async function exportDeck(page: Page) {
+  await page.getByRole("button", { name: /打印与分享/ }).click();
+  await page.getByRole("button", { name: /一键导出完整资料包/ }).click();
+  const link = page.getByRole("link", { name: /\.zip/ });
+  await link.waitFor({ timeout: 120_000 });
+  const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  checkBundle(fs.readFileSync(await download.path()));
+  console.log("Passed: downloaded ZIP with ordered card PNGs, covers, PDFs and saved bilingual text.");
+}
+
+async function deleteDeck(page: Page, name: string) {
+  const remove = page.getByRole("button", { name: `删除 ${name}`, exact: true });
+  page.once("dialog", (dialog) => dialog.type() === "confirm" && dialog.message().includes(`「${name}」`)
+    ? dialog.accept() : dialog.dismiss());
+  await remove.click();
+  await remove.waitFor({ state: "hidden" });
+}
+
+async function checkCopy(page: Page, id: string) {
+  await page.getByRole("link", { name: "返回学习工坊" }).click();
+  const [response] = await Promise.all([
+    page.waitForResponse(`**/api/projects/${id}/duplicate`),
+    page.getByRole("button", { name: `复制 ${title}`, exact: true }).click(),
+  ]);
+  assert.equal(response.status(), 201);
+  const { project } = await response.json();
+  assert.equal(project.slug, `${title}-copy`);
+  const copy = page.getByRole("link", { name: `${title} (副本)`, exact: true });
+  await copy.waitFor();
+  await deleteDeck(page, title);
+  await page.reload();
+  assert.equal((await page.request.get(`/api/projects/${id}`)).status(), 404);
+  await copy.click();
+  await page.getByRole("button", { name: "英音 UK", pressed: true }).waitFor();
+  await page.getByRole("button", { name: /画风与生图/ }).click();
+  const selected = page.getByRole("button", { name: "#1 pear 插画版本 v1", pressed: true });
+  await selected.waitFor();
+  await selected.locator("img").evaluate((image: HTMLImageElement) => image.decode());
+  await page.getByRole("button", { name: "#1 pear 插画版本 v2", pressed: false }).waitFor();
+  console.log("Passed: duplicate retained artwork and accent after original deletion and reload.");
+  return project.id as string;
+}
+
+async function exercise(baseURL: string) {
+  const browser = await launchHeadlessBrowser();
+  try {
+    const page = await browser.newPage({ baseURL, reducedMotion: "reduce", viewport: { width: 375, height: 844 } });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("response", (response) => {
+      if (!response.ok() && response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
+    });
+    const id = await createDeck(page);
+    await exportDeck(page);
+    const copyId = await checkCopy(page, id);
+    execFileSync(process.execPath, ["--import", "tsx", "scripts/smoke-browser.ts"], {
+      env: { ...process.env, SMOKE_BASE_URL: baseURL, SMOKE_PROJECT_ID: copyId },
+      stdio: "inherit", windowsHide: true, timeout: 180_000,
+    });
+    await page.getByRole("link", { name: "返回学习工坊" }).click();
+    await deleteDeck(page, `${title} (副本)`);
+    assert.deepEqual(await (await page.request.get("/api/projects")).json(), { projects: [] });
+    assert.deepEqual(errors, [], "No browser errors or failed responses");
+  } finally {
+    await browser.close();
+  }
+}
+
+async function runServer(env: NodeJS.ProcessEnv) {
+  const server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", "0"], {
+    env, windowsHide: true, stdio: ["ignore", "pipe", "inherit"],
+  });
+  const stopped = once(server, "close");
+  const deadline = setTimeout(() => server.kill(), 30_000);
+  try {
+    let baseURL: string | undefined;
+    for await (const line of createInterface({ input: server.stdout })) {
+      baseURL = line.match(/http:\/\/127\.0\.0\.1:\d+/)?.[0];
+      if (baseURL) break;
+    }
+    assert.ok(baseURL, "Next did not start. Run npm run build first.");
+    clearTimeout(deadline);
+    server.stdout.resume();
+    await exercise(baseURL);
+  } finally {
+    clearTimeout(deadline);
+    server.kill();
+    await stopped;
+  }
+}
+
+async function main() {
+  assert.ok(fs.existsSync(".next/BUILD_ID"), "Run npm run build before npm run test:e2e");
+  const temporary = path.join(DATA_DIR, "tmp");
+  fs.mkdirSync(temporary, { recursive: true });
+  const directory = fs.mkdtempSync(path.join(temporary, "e2e-"));
+  const created = [{ root: temporary, directory }];
+  try {
+    for (const root of [PROJECTS_DATA_DIR, EXPORTS_DATA_DIR]) {
+      fs.mkdirSync(root, { recursive: true });
+      for (const slug of [title, `${title}-copy`]) {
+        const directory = path.join(root, slug);
+        fs.mkdirSync(directory);
+        created.push({ root, directory });
+      }
+    }
+    const database = path.join(directory, "e2e.db");
+    fs.writeFileSync(database, "", { flag: "wx" });
+    const databaseUrl = `file:${path.relative(path.resolve("prisma"), database).replaceAll("\\", "/")}`;
+    const env = {
+      ...process.env, DATABASE_URL: databaseUrl, NEXT_TELEMETRY_DISABLED: "1",
+      OPENAI_API_KEY: "", GEMINI_API_KEY: "", OPENAI_BASE_URL: "http://127.0.0.1:1",
+    };
+    execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "db", "push", "--skip-generate"], {
+      env, windowsHide: true,
+    });
+    const client = new PrismaClient({ datasourceUrl: databaseUrl });
+    try {
+      await client.appSetting.create({ data: { key: "defaultWatermark", value: title } });
+    } finally {
+      await client.$disconnect();
+    }
+    await runServer(env);
+  } finally {
+    for (const { root, directory } of created.reverse()) {
+      assert.ok(path.basename(directory).startsWith("e2e-"));
+      assert.equal(fs.realpathSync(directory), path.join(fs.realpathSync(root), path.basename(directory)));
+      fs.rmSync(directory, { recursive: true, maxRetries: 3 });
+    }
+  }
+  console.log("Passed: editor-to-download E2E and test data cleanup.");
+}
+
+main().catch((error) => { console.error(error); process.exitCode = 1; });

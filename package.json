@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:e2e": "tsx scripts/e2e-browser.ts",
     "test:watch": "vitest",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
