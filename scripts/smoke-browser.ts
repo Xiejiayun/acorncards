@@ -239,6 +239,15 @@ async function main() {
     });
     await page.goto(process.env.SMOKE_BASE_URL ?? "http://127.0.0.1:3000");
     await page.getByRole("heading", { name: /每一个阶段/ }).waitFor();
+    const hasTabIcon = await page.evaluate(async () => {
+      const icon = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
+      if (!icon) return false;
+      const image = new Image();
+      image.src = icon.href;
+      await image.decode();
+      return image.naturalWidth > 0;
+    });
+    assert.ok(hasTabIcon, "The dashboard must declare a working browser tab icon");
 
     for (const width of [375, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
