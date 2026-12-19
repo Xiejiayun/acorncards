@@ -2,17 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import {
+  ExportConflictError,
   exportProjectA4Pdf,
   exportProjectCoverAndTail,
   exportProjectFullBundleZip,
   exportProjectWorksheetPdf,
   exportProjectXhsPngs,
 } from "@/lib/export/playwrightExporter";
-import { getProjectDesignConfig } from "@/lib/ai/settings";
-import {
-  designConfigToQueryString,
-  normalizeCardDesign,
-} from "@/lib/theme/cardTemplates";
 
 const ExportRequestSchema = z.object({
   format: z.enum([
@@ -56,65 +52,39 @@ export async function POST(
       );
     }
 
-    const origin = new URL(request.url).origin;
-    const savedDesign = await getProjectDesignConfig(id);
-    const effectiveDesign = normalizeCardDesign({
-      ...savedDesign,
-      ...(parsed.data.design as Record<string, unknown> | undefined),
-      template: (parsed.data.template as typeof savedDesign.template) ?? savedDesign.template,
-    });
-    const designQuery = designConfigToQueryString(effectiveDesign);
+    const options = {
+      projectId: id,
+      baseUrl: new URL(request.url).origin,
+      template: parsed.data.template,
+      design: parsed.data.design,
+      force: parsed.data.force,
+    };
 
     let result;
     switch (parsed.data.format) {
       case "xhs_png":
-        result = await exportProjectXhsPngs({
-          projectId: id,
-          baseUrl: origin,
-          template: effectiveDesign.template,
-          designQuery,
-          force: parsed.data.force,
-        });
+        result = await exportProjectXhsPngs(options);
         break;
       case "cover_png":
-        result = await exportProjectCoverAndTail({
-          projectId: id,
-          baseUrl: origin,
-          designQuery,
-          force: parsed.data.force,
-        });
+        result = await exportProjectCoverAndTail(options);
         break;
       case "worksheet_pdf":
-        result = await exportProjectWorksheetPdf({
-          projectId: id,
-          baseUrl: origin,
-          designQuery,
-          force: parsed.data.force,
-        });
+        result = await exportProjectWorksheetPdf(options);
         break;
       case "bundle_zip":
-        result = await exportProjectFullBundleZip({
-          projectId: id,
-          baseUrl: origin,
-          template: effectiveDesign.template,
-          designQuery,
-        });
+        result = await exportProjectFullBundleZip(options);
         break;
       case "a4_pdf":
       default:
-        result = await exportProjectA4Pdf({
-          projectId: id,
-          baseUrl: origin,
-          mode: parsed.data.pdfMode,
-          template: effectiveDesign.template,
-          designQuery,
-          force: parsed.data.force,
-        });
+        result = await exportProjectA4Pdf({ ...options, mode: parsed.data.pdfMode });
         break;
     }
 
     return NextResponse.json({ result });
   } catch (error) {
+    if (error instanceof ExportConflictError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     console.error("POST /api/projects/[id]/export error:", error);
     return NextResponse.json(
       {
