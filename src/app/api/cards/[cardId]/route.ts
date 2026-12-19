@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { lookupIpa } from "@/lib/dict/ipaLookup";
@@ -75,7 +75,10 @@ export async function PATCH(
     }
 
     const card = await prisma.cardItem.update({
-      where: { id: cardId },
+      where: {
+        id: cardId,
+        images: fields.activeImageId == null ? undefined : { some: { id: fields.activeImageId } },
+      },
       data: updatePayload,
       include: {
         images: { orderBy: { createdAt: "desc" } },
@@ -85,6 +88,9 @@ export async function PATCH(
 
     return NextResponse.json({ card });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return NextResponse.json({ error: "词卡或插画版本已变化，请刷新后重试。" }, { status: 409 });
+    }
     console.error("PATCH /api/cards/[cardId] error:", error);
     return NextResponse.json({ error: "更新词卡失败" }, { status: 500 });
   }

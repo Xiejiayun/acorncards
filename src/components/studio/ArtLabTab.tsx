@@ -11,6 +11,11 @@ import {
 import type { BatchImageJobState } from "@/lib/ai/imageService";
 import type { WorkbenchCard } from "@/components/studio/ProjectWorkbench";
 
+export type ArtworkAction =
+  | { kind: "generate"; prompt: string }
+  | { kind: "upload"; file: File }
+  | { kind: "select"; imageId: string };
+
 export interface ArtLabTabProps {
   cards: WorkbenchCard[];
   stylePresetName: string;
@@ -21,14 +26,12 @@ export interface ArtLabTabProps {
   onResumeBatch: () => void;
   batchConcurrency: 1 | 2 | 3;
   setBatchConcurrency: (v: 1 | 2 | 3) => void;
-  startingBatch: boolean;
-  generatingCardId: string | null;
-  uploadingCardId: string | null;
+  artworkLocked: boolean;
+  artworkActions: Readonly<Record<string, ArtworkAction["kind"]>>;
+  batchBlocked: boolean;
   onStartBatch: (opts: { onlyMissing?: boolean; cardIds?: string[] }) => void;
   onUpdateLocalCard: (id: string, patch: Pick<WorkbenchCard, "imagePrompt">) => void;
-  onGenerateSingle: (card: WorkbenchCard) => void;
-  onUploadImage: (cardId: string, file: File) => void;
-  onSelectVersion: (cardId: string, imageId: string) => void;
+  onArtwork: (cardId: string, action: ArtworkAction) => void;
 }
 
 export function ArtLabTab({
@@ -41,14 +44,12 @@ export function ArtLabTab({
   onResumeBatch,
   batchConcurrency,
   setBatchConcurrency,
-  startingBatch,
-  generatingCardId,
-  uploadingCardId,
+  artworkLocked,
+  artworkActions,
+  batchBlocked,
   onStartBatch,
   onUpdateLocalCard,
-  onGenerateSingle,
-  onUploadImage,
-  onSelectVersion,
+  onArtwork,
 }: ArtLabTabProps) {
   return (
     <div className="space-y-6">
@@ -71,9 +72,7 @@ export function ArtLabTab({
                   key={level}
                   type="button"
                   aria-pressed={batchConcurrency === level}
-                  disabled={
-                    startingBatch || (batchJob !== null && !batchJob.done)
-                  }
+                  disabled={artworkLocked}
                   onClick={() => setBatchConcurrency(level)}
                   className={`rounded-lg px-2 py-0.5 font-semibold transition-colors ${
                     batchConcurrency === level
@@ -89,9 +88,7 @@ export function ArtLabTab({
             {failedCards.length > 0 && (
               <button
                 type="button"
-                disabled={
-                  startingBatch || (batchJob !== null && !batchJob.done)
-                }
+                disabled={batchBlocked}
                 onClick={() =>
                   onStartBatch({
                     cardIds: failedCards.map((c) => c.id),
@@ -107,12 +104,7 @@ export function ArtLabTab({
 
             <button
               type="button"
-              disabled={
-                startingBatch ||
-                (batchJob !== null && !batchJob.done) ||
-                illustratedCount === cards.length ||
-                cards.length === 0
-              }
+              disabled={batchBlocked || illustratedCount === cards.length}
               onClick={() => onStartBatch({ onlyMissing: true })}
               className="inline-flex items-center gap-1.5 rounded-xl bg-forest-green px-4 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
             >
@@ -122,11 +114,7 @@ export function ArtLabTab({
 
             <button
               type="button"
-              disabled={
-                startingBatch ||
-                (batchJob !== null && !batchJob.done) ||
-                cards.length === 0
-              }
+              disabled={batchBlocked || cards.length === 0}
               onClick={() => onStartBatch({ onlyMissing: false })}
               className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3.5 py-2 text-xs font-semibold text-acorn-brown hover:bg-cream-border/50 disabled:opacity-50"
             >
@@ -199,7 +187,7 @@ export function ArtLabTab({
                   {batchJob.done && (
                     <button
                       type="button"
-                      disabled={startingBatch}
+                      disabled={batchBlocked}
                       onClick={() =>
                         onStartBatch({
                           cardIds: batchJob.items
@@ -237,6 +225,8 @@ export function ArtLabTab({
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {cards.map((card, idx) => {
+            const action = artworkActions[card.id];
+            const busy = artworkLocked || !!action;
             const activeImg =
               card.images.find((img) => img.id === card.activeImageId) ??
               card.images[0];
@@ -285,11 +275,11 @@ export function ArtLabTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={generatingCardId === card.id}
-                        onClick={() => onGenerateSingle(card)}
+                        disabled={busy}
+                        onClick={() => onArtwork(card.id, { kind: "generate", prompt: card.imagePrompt })}
                         className="inline-flex items-center gap-1 rounded-xl bg-forest-green px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60"
                       >
-                        {generatingCardId === card.id ? (
+                        {action === "generate" ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         ) : (
                           <Wand2 className="h-3.5 w-3.5" />
@@ -297,8 +287,8 @@ export function ArtLabTab({
                         {card.images.length > 0 ? "单张重绘" : "AI 生成插画"}
                       </button>
 
-                      <label className="relative inline-flex cursor-pointer items-center gap-1 rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 text-xs font-semibold text-acorn-brown focus-within:ring-2 focus-within:ring-forest-green hover:bg-cream-border/50">
-                        {uploadingCardId === card.id
+                      <label className="relative inline-flex cursor-pointer items-center gap-1 rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 text-xs font-semibold text-acorn-brown focus-within:ring-2 focus-within:ring-forest-green hover:bg-cream-border/50 has-disabled:cursor-not-allowed has-disabled:opacity-60">
+                        {action === "upload"
                           ? "上传中..."
                           : "上传本地图"}
                         <input
@@ -306,10 +296,10 @@ export function ArtLabTab({
                           accept="image/png,image/jpeg,image/webp"
                           aria-label={`上传本地图 #${idx + 1} ${card.word}`}
                           className="sr-only"
-                          disabled={uploadingCardId === card.id}
+                          disabled={busy}
                           onChange={(e) => {
                             const file = e.target.files?.[0];
-                            if (file) onUploadImage(card.id, file);
+                            if (file) onArtwork(card.id, { kind: "upload", file });
                             e.target.value = "";
                           }}
                         />
@@ -324,16 +314,17 @@ export function ArtLabTab({
                       <History className="h-3.5 w-3.5" />
                       历史版本 ({card.images.length})：
                     </span>
+                    {action === "select" && <span role="status" className="text-xs text-misty-gray">正在切换插画…</span>}
                     {card.images.map((img, vIdx) => {
-                      const isSelected =
-                        img.id === (card.activeImageId ?? card.images[0]?.id);
+                      const isSelected = img.id === activeImg?.id;
                       return (
                         <button
                           key={img.id}
                           type="button"
                           aria-label={`#${idx + 1} ${card.word} 插画版本 v${card.images.length - vIdx}`}
                           aria-pressed={isSelected}
-                          onClick={() => onSelectVersion(card.id, img.id)}
+                          disabled={busy}
+                          onClick={() => onArtwork(card.id, { kind: "select", imageId: img.id })}
                           className={`relative h-12 w-12 overflow-hidden rounded-xl border-2 bg-[#FAF3E2] ${
                             isSelected
                               ? "border-coral-red ring-2 ring-coral-red/25"

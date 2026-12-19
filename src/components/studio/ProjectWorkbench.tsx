@@ -21,6 +21,7 @@ import {
 } from "@/lib/phonics/schema";
 import type { BatchImageJobState } from "@/lib/ai/imageService";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
+import type { ArtworkAction } from "./ArtLabTab";
 import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 import { CardContentSchema } from "@/lib/vocab/cardContent";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
@@ -87,6 +88,27 @@ type StudioTab = "vocab" | "art" | "design" | "export";
 
 const CHUNK_CYCLE: PhonicsChunkType[] = ["consonant", "vowel", "silent"];
 
+function requestArtwork(cardId: string, action: ArtworkAction) {
+  const url = `/api/cards/${cardId}`;
+  if (action.kind === "upload") {
+    const body = new FormData();
+    body.append("file", action.file);
+    return fetch(`${url}/upload-image`, { method: "POST", body });
+  }
+  const headers = { "Content-Type": "application/json" };
+  if (action.kind === "generate") {
+    return fetch(`${url}/generate-image`, {
+      method: "POST", headers,
+      body: JSON.stringify({ promptOverride: action.prompt, aspectRatio: "1:1" }),
+    });
+  }
+  return fetch(url, {
+    method: "PATCH", headers,
+    body: JSON.stringify({ activeImageId: action.imageId, status: "ready" }),
+    signal: AbortSignal.timeout(15000),
+  });
+}
+
 export function ProjectWorkbench({
   initialProject,
 }: {
@@ -123,8 +145,7 @@ export function ProjectWorkbench({
   const [reordering, setReordering] = useState(false);
   const [deletingCardId, setDeletingCardId] = useState<string | null>(null);
   const [savingCardIds, setSavingCardIds] = useState(new Set<string>());
-  const [generatingCardId, setGeneratingCardId] = useState<string | null>(null);
-  const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
+  const [artworkActions, setArtworkActions] = useState<Record<string, ArtworkAction["kind"]>>({});
   const [batchJob, setBatchJob] = useState<BatchImageJobState | null>(null);
   const [batchPaused, setBatchPaused] = useState(false);
   const [batchConcurrency, setBatchConcurrency] = useState<1 | 2 | 3>(1);
@@ -133,9 +154,16 @@ export function ProjectWorkbench({
   const [exportingKey, setExportingKey] = useState<string | null>(null);
   const accentLocked = accentSaveState === "saving" || generatingAudio || exportingKey !== null;
   const updatingCards = savingCardIds.size > 0 || addingWord || reordering || !!deletingCardId || generating;
-  const savedCardsReady = !pendingCount && !updatingCards && accentSaveState === "saved";
-  const cardWorkPending = addingWord || reordering || savingCardIds.size > 0 || !!generatingCardId ||
-    !!uploadingCardId || startingBatch || !!(batchJob && !batchJob.done) || generatingAudio;
+  const batchBusy = startingBatch || !!(batchJob && !batchJob.done);
+  const artworkPending = batchBusy || Object.keys(artworkActions).length > 0;
+  const artworkLocked = batchBusy || exportingKey !== null;
+  const batchBlocked = artworkPending || exportingKey !== null;
+  const outputBlocker = (pendingCount > 0 && "请先保存或放弃词卡修改") ||
+    (accentSaveState !== "saved" && "请先确认口音保存成功") ||
+    (batchPaused && "请在「画风与生图」继续查询进度") ||
+    (artworkPending && "正在更新插画") || (updatingCards && "正在更新词表");
+  const savedCardsReady = !outputBlocker;
+  const cardWorkPending = addingWord || reordering || savingCardIds.size > 0 || artworkPending || generatingAudio;
   const [showFullDeckGallery, setShowFullDeckGallery] = useState(false);
   const [galleryCount, setGalleryCount] = useState(12);
   const [designSaveState, setDesignSaveState] = useState<"saved" | "saving" | "error">("saved");
@@ -238,7 +266,7 @@ export function ProjectWorkbench({
     onlyMissing?: boolean;
     cardIds?: string[];
   }) {
-    if (startingBatch || (batchJob && !batchJob.done)) return;
+    if (batchBlocked) return;
     setStartingBatch(true);
     setBanner(null);
     try {
@@ -274,85 +302,35 @@ export function ProjectWorkbench({
     }
   }
 
-  async function handleGenerateSingleImage(card: WorkbenchCard) {
-    setGeneratingCardId(card.id);
+  async function handleArtwork(cardId: string, action: ArtworkAction) {
+    if (artworkLocked || artworkActions[cardId]) return;
+    setArtworkActions((current) => ({ ...current, [cardId]: action.kind }));
     setBanner(null);
+    const label = { generate: "生成插画", upload: "上传插画", select: "切换插画" }[action.kind];
     try {
-      const res = await fetch(`/api/cards/${card.id}/generate-image`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          promptOverride: card.imagePrompt,
-          aspectRatio: "1:1",
-        }),
-      });
-      const data = (await res.json()) as {
-        card?: WorkbenchCard;
-        error?: string;
-      };
-      if (!res.ok || !data.card) {
-        throw new Error(data.error || "单张生图失败");
+      const response = await requestArtwork(cardId, action);
+      const { card, error } = await response.json() as { card?: WorkbenchCard; error?: string };
+      if (!response.ok || !card || card.id !== cardId || !card.images?.some((image) => image.id === card.activeImageId) ||
+          (action.kind === "select" && card.activeImageId !== action.imageId)) {
+        setBanner({ tone: "error", text: `${label}失败：${error || "未确认插画版本，请刷新核对。"}` });
+        return;
       }
-      const generated = data.card;
-      setSavedCards((current) => mergeArtwork(current, [generated], true));
-      setDrafts((current) => acknowledgeDraft(current, card.id, { imagePrompt: card.imagePrompt }));
+      setSavedCards((current) => mergeArtwork(current, [card], action.kind === "generate"));
+      if (action.kind === "generate") {
+        setDrafts((current) => acknowledgeDraft(current, cardId, { imagePrompt: action.prompt }));
+      }
       setBanner({
         tone: "success",
-        text: `词卡「${card.word}」插画已生成（当前共保留 ${data.card.images.length} 个历史版本）。`,
+        text: `词卡「${card.word}」${label}成功（当前共保留 ${card.images.length} 个历史版本）。`,
       });
-    } catch (err) {
-      setBanner({
-        tone: "error",
-        text: err instanceof Error ? err.message : "单张生图失败",
-      });
+    } catch {
+      setBanner({ tone: "error", text: `${label}结果未确认，请检查连接并核对插画后再试。` });
     } finally {
-      setGeneratingCardId(null);
-    }
-  }
-
-  async function handleUploadCardImage(cardId: string, file: File) {
-    setUploadingCardId(cardId);
-    setBanner(null);
-    try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch(`/api/cards/${cardId}/upload-image`, {
-        method: "POST",
-        body: formData,
+      setArtworkActions((current) => {
+        const next = { ...current };
+        delete next[cardId];
+        return next;
       });
-      const data = (await res.json()) as {
-        card?: WorkbenchCard;
-        error?: string;
-      };
-      if (!res.ok || !data.card) {
-        throw new Error(data.error || "上传图片失败");
-      }
-      const uploaded = data.card;
-      setSavedCards((current) => mergeArtwork(current, [uploaded]));
-      setBanner({
-        tone: "success",
-        text: `已为词卡「${data.card.word}」上传本地插画。`,
-      });
-    } catch (err) {
-      setBanner({
-        tone: "error",
-        text: err instanceof Error ? err.message : "上传图片失败",
-      });
-    } finally {
-      setUploadingCardId(null);
-    }
-  }
-
-  async function handleSelectImageVersion(cardId: string, imageId: string) {
-    const res = await fetch(`/api/cards/${cardId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ activeImageId: imageId, status: "ready" }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { card?: WorkbenchCard };
-      const selected = data.card;
-      if (selected) setSavedCards((current) => mergeArtwork(current, [selected]));
     }
   }
 
@@ -917,14 +895,12 @@ export function ProjectWorkbench({
           }}
           batchConcurrency={batchConcurrency}
           setBatchConcurrency={setBatchConcurrency}
-          startingBatch={startingBatch}
-          generatingCardId={generatingCardId}
-          uploadingCardId={uploadingCardId}
+          artworkLocked={artworkLocked}
+          artworkActions={artworkActions}
+          batchBlocked={batchBlocked}
           onStartBatch={handleStartBatchImages}
           onUpdateLocalCard={updateLocalCard}
-          onGenerateSingle={handleGenerateSingleImage}
-          onUploadImage={handleUploadCardImage}
-          onSelectVersion={handleSelectImageVersion}
+          onArtwork={handleArtwork}
         />
       )}
 
@@ -1006,7 +982,7 @@ export function ProjectWorkbench({
         <div className="space-y-6">
           {!savedCardsReady ? (
             <p role="status" className="rounded-3xl border border-cream-border bg-cream-card p-5 text-sm text-acorn-brown">
-              {pendingCount ? "请先保存或放弃词卡修改" : accentSaveState !== "saved" ? "请先确认口音保存成功" : "正在更新词表"}，完成后即可打印、分享和合成配音。
+              {outputBlocker}，完成后即可打印、分享和合成配音。
             </p>
           ) : cards.length === 0 ? (
             <div className="rounded-3xl border border-cream-border bg-cream-card py-12 text-center text-sm text-misty-gray">
