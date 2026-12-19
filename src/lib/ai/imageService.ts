@@ -74,8 +74,7 @@ export async function generateImageForCard(params: {
   const provider = createImageProvider(settings);
 
   const subject =
-    params.promptOverride?.trim() ||
-    card.imagePrompt.trim() ||
+    (params.promptOverride ?? card.imagePrompt).trim() ||
     `a single adorable storybook illustration of ${card.word}, centered composition`;
 
   const fullPrompt = buildWatercolorPrompt(subject, card.project.stylePreset);

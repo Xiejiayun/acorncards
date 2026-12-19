@@ -27,6 +27,14 @@ async function clippedText(card: Element) {
   return outside;
 }
 
+async function discardFirstDraft(page: Page) {
+  const discard = page.getByRole("button", { name: "放弃第 1 张修改" });
+  page.once("dialog", (dialog) => dialog.type() === "confirm" && dialog.message().startsWith("放弃第 1 张词卡的未保存修改")
+    ? dialog.accept() : dialog.dismiss());
+  await discard.click();
+  await discard.waitFor({ state: "hidden" });
+}
+
 async function checkStudio(page: Page, projectId: string) {
   await page.goto(new URL(`/projects/${encodeURIComponent(projectId)}`, page.url()).href);
   const picker = page.getByRole("combobox", { name: "选择要预览的词卡" });
@@ -108,8 +116,20 @@ async function checkStudio(page: Page, projectId: string) {
   await prompts.first().focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
-  assert.ok(await page.getByLabel(/^上传本地图 #1 /).evaluate((field) => field === document.activeElement));
-  console.log("Passed: studio navigation and previews at 6 widths, artwork at 4 widths, both sizes, gallery and upload focus.");
+  const upload = page.getByLabel(/^上传本地图 #1 /);
+  assert.ok(await upload.evaluate((field) => field === document.activeElement));
+  const redraw = page.getByRole("button", { name: "全部重绘" });
+  const prompt = await prompts.first().inputValue();
+  await prompts.first().fill(`${prompt} (unsaved)`);
+  await page.getByText(/批量生图使用已保存的单词和提示词/).waitFor();
+  assert.ok(await redraw.isDisabled());
+  assert.ok(await page.getByRole("button", { name: /批量生成缺失插画/ }).isDisabled());
+  assert.ok(await upload.isEnabled());
+  assert.ok(await page.getByRole("button", { name: /^(单张重绘|AI 生成插画)$/ }).first().isEnabled());
+  await discardFirstDraft(page);
+  assert.equal(await prompts.first().inputValue(), prompt);
+  assert.ok(await redraw.isEnabled());
+  console.log("Passed: studio navigation and previews at 6 widths, artwork at 4 widths, both sizes, gallery, upload focus and batch draft guard.");
   await checkVocabulary(page, cardCount);
 }
 
@@ -135,17 +155,14 @@ async function checkVocabulary(page: Page, cardCount: number) {
 
   const meaning = first.getByLabel("中文释义", { exact: true });
   await meaning.fill(`${await meaning.inputValue()} (unsaved)`);
-  const discard = page.getByRole("button", { name: "放弃第 1 张修改" });
-  await discard.waitFor();
+  await page.getByRole("button", { name: "放弃第 1 张修改" }).waitFor();
   assert.equal(await page.getByRole("link", { name: "开始学习与复习" }).count(), 0);
   await page.getByRole("button", { name: /打印与分享/ }).click();
   await page.getByText(/请先保存或放弃词卡修改/).waitFor();
   const bundle = page.getByRole("button", { name: /一键导出完整资料包/ });
   assert.equal(await bundle.count(), 0);
   assert.equal(await page.getByRole("button", { name: /批量合成离线 MP3/ }).count(), 0);
-  page.once("dialog", (dialog) => dialog.type() === "confirm" && dialog.message().startsWith("放弃第 1 张词卡的未保存修改")
-    ? dialog.accept() : dialog.dismiss());
-  await discard.click();
+  await discardFirstDraft(page);
   await bundle.waitFor();
   console.log("Passed: draft blocks stale study, print and audio actions until discarded.");
 

@@ -28,6 +28,8 @@ export interface ArtLabTabProps {
   setBatchConcurrency: (v: 1 | 2 | 3) => void;
   artworkLocked: boolean;
   artworkActions: Readonly<Record<string, ArtworkAction["kind"]>>;
+  unsavedWords: ReadonlySet<string>;
+  hasArtworkDrafts: boolean;
   batchBlocked: boolean;
   onStartBatch: (opts: { onlyMissing?: boolean; cardIds?: string[] }) => void;
   onUpdateLocalCard: (id: string, patch: Pick<WorkbenchCard, "imagePrompt">) => void;
@@ -46,6 +48,8 @@ export function ArtLabTab({
   setBatchConcurrency,
   artworkLocked,
   artworkActions,
+  unsavedWords,
+  hasArtworkDrafts,
   batchBlocked,
   onStartBatch,
   onUpdateLocalCard,
@@ -63,6 +67,11 @@ export function ArtLabTab({
             <p className="mt-1 text-xs text-misty-gray">
               自动注入「{stylePresetName}」画风前缀与严格无字约束，默认串行防限流，每张均支持历史版本对比或上传自有插画。
             </p>
+            {hasArtworkDrafts && (
+              <p role="status" className="mt-2 text-sm font-semibold text-acorn-brown">
+                批量生图使用已保存的单词和提示词。请先在顶部保存或放弃修改。
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label="生图并发度" className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-2.5 py-1.5 text-xs">
@@ -227,6 +236,7 @@ export function ArtLabTab({
           {cards.map((card, idx) => {
             const action = artworkActions[card.id];
             const busy = artworkLocked || !!action;
+            const wordPending = unsavedWords.has(card.id);
             const activeImg =
               card.images.find((img) => img.id === card.activeImageId) ??
               card.images[0];
@@ -272,10 +282,13 @@ export function ArtLabTab({
                       className="w-full rounded-xl border border-cream-border bg-cream-paper p-2 text-xs text-ink-brown/90 outline-none focus:border-acorn-brown"
                     />
 
+                    {wordPending && (
+                      <p className="text-xs font-semibold text-acorn-brown">请先保存或放弃单词修改，再生成这张插画。</p>
+                    )}
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || wordPending}
                         onClick={() => onArtwork(card.id, { kind: "generate", prompt: card.imagePrompt })}
                         className="inline-flex items-center gap-1 rounded-xl bg-forest-green px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60"
                       >

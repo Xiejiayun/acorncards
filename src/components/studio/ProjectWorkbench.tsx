@@ -156,8 +156,10 @@ export function ProjectWorkbench({
   const updatingCards = savingCardIds.size > 0 || addingWord || reordering || !!deletingCardId || generating;
   const batchBusy = startingBatch || !!(batchJob && !batchJob.done);
   const artworkPending = batchBusy || Object.keys(artworkActions).length > 0;
-  const artworkLocked = batchBusy || exportingKey !== null;
-  const batchBlocked = artworkPending || exportingKey !== null;
+  const artworkLocked = batchBusy || exportingKey !== null || generating || !!deletingCardId;
+  const unsavedWords = new Set(Object.keys(drafts).filter((id) => drafts[id].word !== undefined));
+  const hasArtworkDrafts = unsavedWords.size > 0 || Object.values(drafts).some((draft) => draft.imagePrompt !== undefined);
+  const batchBlocked = artworkPending || exportingKey !== null || updatingCards || hasArtworkDrafts;
   const outputBlocker = (pendingCount > 0 && "请先保存或放弃词卡修改") ||
     (accentSaveState !== "saved" && "请先确认口音保存成功") ||
     (batchPaused && "请在「画风与生图」继续查询进度") ||
@@ -304,6 +306,7 @@ export function ProjectWorkbench({
 
   async function handleArtwork(cardId: string, action: ArtworkAction) {
     if (artworkLocked || artworkActions[cardId]) return;
+    if (action.kind === "generate" && unsavedWords.has(cardId)) return;
     setArtworkActions((current) => ({ ...current, [cardId]: action.kind }));
     setBanner(null);
     const label = { generate: "生成插画", upload: "上传插画", select: "切换插画" }[action.kind];
@@ -897,6 +900,8 @@ export function ProjectWorkbench({
           setBatchConcurrency={setBatchConcurrency}
           artworkLocked={artworkLocked}
           artworkActions={artworkActions}
+          unsavedWords={unsavedWords}
+          hasArtworkDrafts={hasArtworkDrafts}
           batchBlocked={batchBlocked}
           onStartBatch={handleStartBatchImages}
           onUpdateLocalCard={updateLocalCard}
