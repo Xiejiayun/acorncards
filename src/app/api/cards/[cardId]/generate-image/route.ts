@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { generateImageForCard } from "@/lib/ai/imageService";
+import { ImageConflictError } from "@/lib/storage/cardImages";
 
 const SingleImageSchema = z.object({
   promptOverride: z.string().trim().optional(),
@@ -30,6 +31,9 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (error) {
+    if (error instanceof ImageConflictError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("POST /api/cards/[cardId]/generate-image error:", error);
     return NextResponse.json(
       {

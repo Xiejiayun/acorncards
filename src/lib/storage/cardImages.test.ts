@@ -2,8 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/cards/[cardId]/upload-image/route";
+import { POST as generateImage } from "@/app/api/cards/[cardId]/generate-image/route";
 import * as providers from "@/lib/ai/image";
-import { generateImageForCard } from "@/lib/ai/imageService";
+import { generateImageForCard, startBatchImageGeneration } from "@/lib/ai/imageService";
 import { ensureDefaultStylePreset, prisma } from "@/lib/db/prisma";
 import { DATA_DIR, ensureDir, PROJECTS_DATA_DIR } from "@/lib/paths";
 
@@ -36,7 +37,16 @@ async function fixture() {
     });
     return generateImageForCard({ cardId, promptOverride: "green apple" });
   };
-  return { cardId, directory, read, upload, generate };
+  return { projectId: id, cardId, directory, read, upload, generate };
+}
+
+function editDuringGeneration(edit: () => Promise<void>) {
+  const generate = vi.fn(async () => {
+    await edit();
+    return { buffer: png, mimeType: "image/png" as const, modelUsed: "fixture" };
+  });
+  vi.spyOn(providers, "createImageProvider").mockReturnValue({ id: "fixture", name: "Mock image generator", generate });
+  return generate;
 }
 
 afterEach(async () => {
@@ -52,6 +62,55 @@ afterEach(async () => {
 });
 
 describe("Artwork persistence", () => {
+  it.each(["word", "prompt", "selection"])("does not replace a newer %s during generation", async (change) => {
+    const { cardId, directory, read, upload } = await fixture();
+    expect((await upload()).status).toBe(201);
+    let expected = await read();
+    editDuringGeneration(async () => {
+      if (change === "selection") {
+        expect((await upload()).status).toBe(201);
+      } else {
+        await prisma.cardItem.update({
+          where: { id: cardId }, data: change === "word" ? { word: "pear" } : { imagePrompt: "newest apple" },
+        });
+      }
+      expected = await read();
+    });
+    const result = await generateImage(new Request("http://localhost/generate", {
+      method: "POST", body: JSON.stringify({ promptOverride: "earlier draft" }),
+    }), { params: Promise.resolve({ cardId }) });
+    expect(result.status).toBe(409);
+    expect((await result.json()).error).toContain("已变化");
+    expect(await read()).toEqual(expected);
+    expect(fs.readdirSync(path.join(directory, "images")).sort())
+      .toEqual(expected.images.map((image) => path.basename(image.filePath)).sort());
+  });
+
+  it("skips changed queued cards before calling the provider and never marks newer edits as failed", async () => {
+    const { projectId, read } = await fixture();
+    const next = await prisma.cardItem.create({ data: { projectId, word: "pear", orderIndex: 1 } });
+    const provider = editDuringGeneration(async () => {
+      await prisma.cardItem.updateMany({ where: { projectId }, data: { imagePrompt: "new prompt" } });
+    });
+    const job = await startBatchImageGeneration({ projectId, concurrency: 1, interItemDelayMs: 0 });
+    await vi.waitFor(() => expect(job.done).toBe(true));
+    expect(provider).toHaveBeenCalledTimes(1);
+    expect(job).toMatchObject({ completed: 0, failed: 2 });
+    for (const item of job.items) expect(item.error).toContain("已变化");
+    expect(await read()).toMatchObject({ imagePrompt: "new prompt", images: [], status: "draft" });
+    expect(await prisma.cardItem.findUniqueOrThrow({ where: { id: next.id } }))
+      .toMatchObject({ imagePrompt: "new prompt", activeImageId: null, status: "draft" });
+  });
+
+  it("keeps unrelated edits while applying a matching generation", async () => {
+    const { cardId, read } = await fixture();
+    editDuringGeneration(async () => {
+      await prisma.cardItem.update({ where: { id: cardId }, data: { meaningZh: "苹果" } });
+    });
+    const { imageAsset } = await generateImageForCard({ cardId, promptOverride: "new apple" });
+    expect(await read()).toMatchObject({ activeImageId: imageAsset.id, meaningZh: "苹果", imagePrompt: "new apple" });
+  });
+
   it.each(["upload", "generate"])("rolls back a failed %s without removing older versions", async (source) => {
     const { cardId, directory, read, upload, generate } = await fixture();
     expect((await upload()).status).toBe(201);
