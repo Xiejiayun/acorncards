@@ -43,7 +43,9 @@ export function acknowledgeDraft(
   return next;
 }
 
-export function mergeArtwork(cards: WorkbenchCard[], updates: WorkbenchCard[], includePrompt = false) {
+export type CardArtwork = Pick<WorkbenchCard, "id" | "images" | "activeImageId" | "status" | "imagePrompt">;
+
+export function mergeArtwork(cards: WorkbenchCard[], updates: CardArtwork[], includePrompt = false) {
   const byId = new Map(updates.map((card) => [card.id, card]));
   return cards.map((card) => {
     const update = byId.get(card.id);
