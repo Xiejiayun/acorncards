@@ -568,9 +568,17 @@ export function ProjectWorkbench({
       if (!res.ok) {
         throw new Error(data.error || "生成音频失败");
       }
+      const summary = `新合成 ${data.generated ?? 0} 条，缓存命中 ${data.cachedHits ?? 0} 条`;
+      if (data.errors?.length) {
+        setBanner({
+          tone: "error",
+          text: `离线 MP3 配音未全部完成：${summary}，失败 ${data.errors.length} 条。请检查配音接口和本地存储后重试，已保存的音频会复用。`,
+        });
+        return;
+      }
       setBanner({
         tone: "success",
-        text: `离线 MP3 磨耳朵配音完成：新合成 ${data.generated ?? 0} 条，缓存命中 ${data.cachedHits ?? 0} 条，打包 ZIP 时将自动收录！`,
+        text: `离线 MP3 磨耳朵配音完成：${summary}，打包 ZIP 时将自动收录！`,
       });
     } catch (err) {
       setBanner({
