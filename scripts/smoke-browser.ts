@@ -17,15 +17,22 @@ async function main() {
       for (const large of [false, true]) {
         const toggle = page.getByRole("button", { name: "大字阅读", exact: true });
         if ((await toggle.getAttribute("aria-pressed")) !== String(large)) await toggle.click();
+        await page.locator(`[data-reading-size="${large ? "large" : "standard"}"]`).waitFor();
         for (const profile of LEARNING_PROFILES) {
-          await page.getByRole("button", { name: new RegExp(`^${profile.name}`) }).click();
+          const direction = page.getByRole("button", {
+            name: `${profile.name} ${profile.ageRange}`,
+            exact: true,
+          });
+          await direction.click();
+          await page.getByText(`「${profile.name}」专属 10 款候选词卡方案`, { exact: true }).waitFor();
+          assert.equal(await direction.getAttribute("aria-pressed"), "true");
           const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
           assert.equal(overflow, false, `${width}px / large=${large} / ${profile.id} must not overflow`);
         }
       }
     }
 
-    await page.getByRole("button", { name: "新建词卡项目", exact: true }).click();
+    await page.getByRole("button", { name: "新建自定义词卡项目", exact: true }).click();
     assert.equal(await page.getByLabel("学习场景", { exact: true }).inputValue(), "lifelong");
     await page.setViewportSize({ width: 375, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
