@@ -67,16 +67,23 @@ ZIP 仅收录与当前单词、例句和项目口音匹配的配音，文件名�
 
 ## 验证命令
 
+在单独的 PowerShell 终端执行。先安装依赖，再为构建和手工验证准备专用数据库，不要指向日常使用的项目库。
+
 ```powershell
-$env:DATABASE_URL = 'file:../data/acorncards.db'
+$env:DATABASE_URL = 'file:../data/test-verification.db'
+if (-not (Test-Path -LiteralPath 'data/test-verification.db')) { New-Item -ItemType File -Path 'data/test-verification.db' | Out-Null }
+npm run db:generate
+npm run db:push
+npm run db:seed
 npm run typecheck
 npm run lint
 npm test
 npm run build
+npm run test:e2e
 npx tsx scripts/benchmark-dashboard.ts
 ```
 
-测试会创建并清理专属测试记录，应使用开发/测试数据库。基准脚本另外创建隔离临时数据库，不操作应用数据。GitHub Actions 对 PR 与 main 执行类型、lint、测试和生产构建。
+`npm test` 和 `npm run test:watch` 会在 `data/tmp/vitest-*` 新建独立 SQLite 数据库，不使用外部 `DATABASE_URL`，正常退出或测试失败时清理。观察模式在同一会话内复用此库。浏览器回归和基准脚本各自创建临时库，不会清理上面用于手工验证的 `test-verification.db`。GitHub Actions 对 PR 与 main 执行类型、lint、测试和生产构建。
 
 本地生产预览：`npm run build`，然后 `npm run start -- --hostname 127.0.0.1`。这是本地单用户工作台，不包含公网账户隔离、学习数据云同步或部署流程。
 

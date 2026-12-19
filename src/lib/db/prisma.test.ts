@@ -1,7 +1,9 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it, afterAll } from "vitest";
 import { PrismaClient } from "@prisma/client";
 import { ensureDefaultStylePreset } from "@/lib/db/prisma";
-import { slugify } from "@/lib/paths";
+import { DATA_DIR, slugify } from "@/lib/paths";
 import {
   ACORN_TOKENS,
   DEFAULT_WARM_WATERCOLOR_PRESET,
@@ -12,6 +14,15 @@ describe("Phase 1 Task 1: Core foundation & SQLite/Prisma", () => {
 
   afterAll(async () => {
     await prisma.$disconnect();
+  });
+
+  it("connects to a disposable Vitest database, not the configured application database", async () => {
+    const databases = await prisma.$queryRaw<Array<{ name: string; file: string }>>`PRAGMA database_list`;
+    const main = databases.find((database) => database.name === "main");
+    expect(main?.file).toBeTruthy();
+    const temporary = fs.realpathSync(path.join(DATA_DIR, "tmp"));
+    const relative = path.relative(temporary, fs.realpathSync(main!.file)).replaceAll("\\", "/");
+    expect(relative).toMatch(/^vitest-[^/]+\/tests\.db$/);
   });
 
   it("slugifies English and Chinese project titles safely", () => {
