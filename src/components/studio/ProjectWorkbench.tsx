@@ -22,6 +22,7 @@ import {
 import type { BatchImageJobState } from "@/lib/ai/imageService";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import type { ArtworkAction } from "./ArtLabTab";
+import type { ExportState } from "./GrowthExportPanel";
 import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 import { CardContentSchema } from "@/lib/vocab/cardContent";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
@@ -151,7 +152,8 @@ export function ProjectWorkbench({
   const [batchConcurrency, setBatchConcurrency] = useState<1 | 2 | 3>(1);
   const [startingBatch, setStartingBatch] = useState(false);
   const [generatingAudio, setGeneratingAudio] = useState(false);
-  const [exportingKey, setExportingKey] = useState<string | null>(null);
+  const [exportState, setExportState] = useState<ExportState>({ exportingKey: null });
+  const { exportingKey } = exportState;
   const accentLocked = accentSaveState === "saving" || generatingAudio || exportingKey !== null;
   const updatingCards = savingCardIds.size > 0 || addingWord || reordering || !!deletingCardId || generating;
   const batchBusy = startingBatch || !!(batchJob && !batchJob.done);
@@ -996,8 +998,8 @@ export function ProjectWorkbench({
           ) : (
             <>
               <GrowthExportPanel
-                exportingKey={exportingKey}
-                setExportingKey={setExportingKey}
+                exportState={exportState}
+                onExportChange={setExportState}
                 projectId={project.id}
                 learningProfile={project.learningProfile}
                 title={project.title}

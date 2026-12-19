@@ -26,9 +26,15 @@ import {
   type CardDesignConfig,
 } from "@/lib/theme/cardTemplates";
 
-export interface GrowthExportPanelProps {
+export interface ExportState {
   exportingKey: string | null;
-  setExportingKey: (key: string | null) => void;
+  lastResult?: ExportResult;
+  errorText?: string;
+}
+
+export interface GrowthExportPanelProps {
+  exportState: ExportState;
+  onExportChange: (state: ExportState) => void;
   projectId: string;
   title: string;
   topic: string;
@@ -47,8 +53,8 @@ export interface GrowthExportPanelProps {
 }
 
 export function GrowthExportPanel({
-  exportingKey,
-  setExportingKey,
+  exportState,
+  onExportChange,
   projectId,
   title,
   topic,
@@ -58,8 +64,8 @@ export function GrowthExportPanel({
   design,
   cards,
 }: GrowthExportPanelProps) {
-  const [lastResult, setLastResult] = useState<ExportResult | null>(null);
-  const [errorText, setErrorText] = useState<string | null>(null);
+  const { exportingKey, lastResult, errorText } = exportState;
+  const [copyFailed, setCopyFailed] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const queryString = designConfigToQueryString(design);
@@ -78,12 +84,12 @@ export function GrowthExportPanel({
   );
 
   async function runExport(
-    format: "xhs_png" | "a4_pdf" | "cover_png" | "worksheet_pdf" | "bundle_zip",
+    format: ExportResult["format"],
     pdfMode: "single" | "duplex" = "single"
   ) {
+    if (exportingKey !== null) return;
     const key = format === "a4_pdf" ? `a4_pdf_${pdfMode}` : format;
-    setExportingKey(key);
-    setErrorText(null);
+    onExportChange({ exportingKey: key, lastResult });
     try {
       const res = await fetch(`/api/projects/${projectId}/export`, {
         method: "POST",
@@ -100,23 +106,23 @@ export function GrowthExportPanel({
         error?: string;
       };
       if (!res.ok || !data.result) {
-        throw new Error(data.error || "导出失败");
+        onExportChange({ exportingKey: null, lastResult, errorText: data.error || "请稍后重试。" });
+        return;
       }
-      setLastResult(data.result);
-    } catch (err) {
-      setErrorText(err instanceof Error ? err.message : "导出失败");
-    } finally {
-      setExportingKey(null);
+      onExportChange({ exportingKey: null, lastResult: data.result });
+    } catch {
+      onExportChange({ exportingKey: null, lastResult, errorText: "未能获取导出结果，请检查连接后重试。" });
     }
   }
 
   async function copyToClipboard(key: string, text: string) {
+    setCopyFailed(false);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 1800);
     } catch {
-      setErrorText("复制失败，请选择下方文案后手动复制。");
+      setCopyFailed(true);
     }
   }
 
@@ -260,15 +266,15 @@ export function GrowthExportPanel({
 
         {errorText && (
           <div role="alert" className="mt-4 rounded-xl bg-coral-red-soft px-4 py-2.5 text-xs text-coral-red">
-            {errorText}
+            本次导出失败：{errorText}
           </div>
         )}
 
         {lastResult && (
-          <div className="mt-4 rounded-2xl border border-forest-green/35 bg-forest-green-soft/75 p-4">
+          <div role="region" aria-label="上次导出文件" className="mt-4 rounded-2xl border border-forest-green/35 bg-forest-green-soft/75 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-forest-green">
-              <span>
-                导出成功：{lastResult.files.length} 个文件 · 耗时{" "}
+              <span role="status">
+                上次成功导出：{lastResult.files.length} 个文件 · 耗时{" "}
                 {lastResult.durationMs}ms
                 {lastResult.cached ? " · 已复用相同内容的导出" : ""}
               </span>
@@ -276,6 +282,7 @@ export function GrowthExportPanel({
                 本地路径：{lastResult.outputDir}
               </span>
             </div>
+            <p className="mt-1 text-xs text-ink-brown/75">文件保留导出时的内容。修改项目后，请重新导出。</p>
             <div className="mt-2.5 flex flex-wrap gap-2">
               {lastResult.files.map((file) => (
                 <a
@@ -347,6 +354,9 @@ export function GrowthExportPanel({
               {copiedKey === "all" ? "已复制全文" : "复制全文"}
             </button>
           </div>
+          {copyFailed && (
+            <p role="alert" className="text-xs text-coral-red">复制失败，请选择下方文案后手动复制。</p>
+          )}
 
           <div className="space-y-2">
             <p className="text-[11px] font-semibold text-misty-gray">

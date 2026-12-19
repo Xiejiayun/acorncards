@@ -104,14 +104,53 @@ async function createDeck(page: Page) {
   return project.id as string;
 }
 
-async function exportDeck(page: Page) {
-  await page.getByRole("button", { name: /打印与分享/ }).click();
-  await page.getByRole("button", { name: /一键导出完整资料包/ }).click();
+async function exportDeck(page: Page, projectId: string) {
+  const share = page.getByRole("button", { name: /打印与分享/ });
+  const artwork = page.getByRole("button", { name: /画风与生图/ });
+  const endpoint = `**/api/projects/${projectId}/export`;
+  const release = Promise.withResolvers<void>();
+  await page.route(endpoint, async (route) => {
+    await release.promise;
+    await route.continue();
+  }, { times: 1 });
+  await share.click();
+  await Promise.all([
+    page.waitForRequest(endpoint),
+    page.getByRole("button", { name: /一键导出完整资料包/ }).click(),
+  ]);
+  await artwork.click();
+  await page.getByLabel("上传本地图 #1 pear").waitFor({ state: "attached" });
+  const completed = page.waitForResponse(endpoint, { timeout: 120_000 });
+  release.resolve();
+  const response = await completed;
+  assert.equal(response.status(), 200);
+  const { result } = await response.json();
+  await share.click();
   const link = page.getByRole("link", { name: /\.zip/ });
-  await link.waitFor({ timeout: 120_000 });
+  await link.waitFor({ timeout: 10_000 });
+  assert.equal(await link.getAttribute("href"), result.files[0].url);
+  await artwork.click();
+  await share.click();
+  assert.equal(await link.getAttribute("href"), result.files[0].url);
   const [download] = await Promise.all([page.waitForEvent("download"), link.click()]);
   checkBundle(fs.readFileSync(await download.path()));
-  console.log("Passed: downloaded ZIP with ordered card PNGs, covers, PDFs and saved bilingual text.");
+  console.log("Passed: ZIP completed off-panel and remained downloadable with ordered PNGs, covers, PDFs and saved text.");
+
+  const png = page.getByRole("button", { name: /小红书 3:4 PNG/ });
+  await page.route(endpoint, (route) => route.abort("failed"), { times: 1 });
+  await png.click();
+  const error = page.getByRole("alert").filter({ hasText: "导出失败" });
+  await error.waitFor();
+  await artwork.click();
+  await share.click();
+  await error.waitFor();
+  assert.equal(await link.getAttribute("href"), result.files[0].url);
+  await png.click();
+  await page.getByRole("link", { name: /01-pear\.png/ }).waitFor();
+  await page.getByRole("link", { name: /02-apple\.png/ }).waitFor();
+  assert.equal(await link.count(), 0);
+  assert.equal(await error.count(), 0);
+  console.log("Passed: simulated network failure preserved the last download; retry replaced it and cleared the error.");
 }
 
 async function deleteDeck(page: Page, name: string) {
@@ -157,7 +196,7 @@ async function exercise(baseURL: string) {
       if (!response.ok() && response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
     });
     const id = await createDeck(page);
-    await exportDeck(page);
+    await exportDeck(page, id);
     const copyId = await checkCopy(page, id);
     execFileSync(process.execPath, ["--import", "tsx", "scripts/smoke-browser.ts"], {
       env: { ...process.env, SMOKE_BASE_URL: baseURL, SMOKE_PROJECT_ID: copyId },
