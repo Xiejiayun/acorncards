@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db/prisma";
-import { getProjectDesignConfig } from "@/lib/ai/settings";
+import * as settings from "@/lib/ai/settings";
 import * as llm from "@/lib/ai/llm";
 import { POST as createProject } from "@/app/api/projects/route";
 import { POST as createFromPack } from "@/app/api/projects/from-pack/route";
@@ -24,6 +24,24 @@ describe("Learning profile persistence through project APIs", () => {
     projectIds.length = 0;
   });
 
+  it("inherits project defaults unless the user overrides them, including a blank watermark", async () => {
+    vi.spyOn(settings, "getAppSettings").mockResolvedValue({
+      ...settings.getEnvDefaultSettings(), defaultAccent: "UK", defaultWatermark: "Classroom",
+    });
+    const options = { title: "Preferences", topic: "Fruit" };
+    for (const [payload, accent, watermarkText] of [
+      [{}, "UK", "Classroom"],
+      [{ accent: "US", watermarkText: "   " }, "US", ""],
+      [{ watermarkText: " Family " }, "UK", "Family"],
+    ] as const) {
+      const response = await createProject(request({ ...options, ...payload }));
+      expect(response.status).toBe(201);
+      const { project } = await response.json();
+      projectIds.push(project.id);
+      expect(project).toMatchObject({ accent, watermarkText });
+    }
+  });
+
   it("uses the saved workplace profile for generation and preserves it when duplicated", async () => {
     const response = await createProject(request({ title: "Profile integration test", topic: "Workplace 工作沟通", learningProfile: "work" }));
     expect(response.status).toBe(201);
@@ -31,7 +49,7 @@ describe("Learning profile persistence through project APIs", () => {
     projectIds.push(project.id);
     expect(project.learningProfile).toBe("work");
     expect(project.cardTemplate).toBe("editorial");
-    expect(await getProjectDesignConfig(project.id)).toMatchObject({ template: "editorial", palette: "midnight-ink", showSoundCues: false });
+    expect(await settings.getProjectDesignConfig(project.id)).toMatchObject({ template: "editorial", palette: "midnight-ink", showSoundCues: false });
 
     const generated = await generateVocab(request({ count: 3, useOfflineFallback: true }), { params: Promise.resolve({ id: project.id }) });
     expect(generated.status).toBe(200);
@@ -58,7 +76,7 @@ describe("Learning profile persistence through project APIs", () => {
     const copy = (await duplicate.json()).project;
     projectIds.push(copy.id);
     expect(copy.learningProfile).toBe("work");
-    expect(await getProjectDesignConfig(copy.id)).toMatchObject({ template: "editorial", palette: "midnight-ink" });
+    expect(await settings.getProjectDesignConfig(copy.id)).toMatchObject({ template: "editorial", palette: "midnight-ink" });
     expect(await prisma.cardItem.count({ where: { projectId: copy.id } })).toBe(3);
 
     const draftResponse = await addCard(request({ word: "epistemological" }), { params: Promise.resolve({ id: project.id }) });
@@ -140,6 +158,6 @@ describe("Learning profile persistence through project APIs", () => {
     expect(project.learningProfile).toBe("lifelong");
     expect(project.accent).toBe("UK");
     expect(project._count.cards).toBe(8);
-    expect(await getProjectDesignConfig(project.id)).toMatchObject({ template: "high-contrast", fontScale: "large", showLetterStamp: false });
+    expect(await settings.getProjectDesignConfig(project.id)).toMatchObject({ template: "high-contrast", fontScale: "large", showLetterStamp: false });
   });
 });

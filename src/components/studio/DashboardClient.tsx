@@ -32,7 +32,6 @@ import {
   getCandidatesForProfile,
 } from "@/lib/theme/ageCardCandidates";
 import { CARD_PALETTES, CARD_TEMPLATES } from "@/lib/theme/cardTemplates";
-import { DEFAULT_WATERMARK_TEXT } from "@/lib/theme/tokens";
 import {
   LEARNING_PROFILES,
   getLearningProfile,
@@ -66,10 +65,13 @@ const PROFILE_ICONS = [
 
 export function DashboardClient({
   initialProjects,
+  defaultAccent,
+  defaultWatermark,
   stats,
 }: {
   initialProjects: DashboardProjectRow[];
-  heroImageUrl?: string | null;
+  defaultAccent: "US" | "UK";
+  defaultWatermark: string;
   stats: {
     totalProjects: number;
     totalCards: number;
@@ -268,7 +270,7 @@ export function DashboardClient({
             <button
               type="button"
               onClick={() =>
-                speakEnglish(demo.card.word, { accent: "US", mode: "normal" })
+                speakEnglish(demo.card.word, { accent: defaultAccent, mode: "normal" })
               }
               aria-label={`听 ${demo.card.word} 发音`}
               className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-cream-border bg-cream-paper px-2.5 text-[11px] font-semibold text-forest-green hover:bg-forest-green-soft"
@@ -287,8 +289,8 @@ export function DashboardClient({
               <WordCardCanvas
                 card={demo.card}
                 topic={demo.topic}
-                accent="US"
-                watermarkText={DEFAULT_WATERMARK_TEXT}
+                accent={defaultAccent}
+                watermarkText={defaultWatermark}
                 cardIndex={candidateIdx}
                 totalCards={candidates.length}
                 variant="preview"
@@ -469,8 +471,8 @@ export function DashboardClient({
                     <WordCardCanvas
                       card={demo.card}
                       topic={demo.topic}
-                      accent="US"
-                      watermarkText={DEFAULT_WATERMARK_TEXT}
+                      accent={defaultAccent}
+                      watermarkText={defaultWatermark}
                       cardIndex={idx}
                       totalCards={candidates.length}
                       variant="preview"
@@ -558,6 +560,8 @@ export function DashboardClient({
             </p>
           </div>
           <CreateProjectForm
+            defaultAccent={defaultAccent}
+            defaultWatermark={defaultWatermark}
             initialProfile={profileId}
             initialCardDesign={activeCandidate.design}
             selectedCandidateName={activeCandidate.name}
