@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { DEFAULT_WATERMARK_TEXT } from "@/lib/theme/tokens";
 import {
@@ -124,9 +125,10 @@ export async function updateAppSettings(
 
 export async function getProjectDesignConfig(
   projectId: string,
-  fallbackTemplate?: string
+  fallbackTemplate?: string,
+  client: Prisma.TransactionClient = prisma
 ): Promise<CardDesignConfig> {
-  const row = await prisma.appSetting.findUnique({
+  const row = await client.appSetting.findUnique({
     where: { key: `project_design:${projectId}` },
   });
   if (row) {
@@ -148,11 +150,12 @@ export async function getProjectDesignConfig(
 export async function saveProjectDesignConfig(
   projectId: string,
   partial: Partial<CardDesignConfig>,
-  currentTemplate?: string
+  currentTemplate?: string,
+  client: Prisma.TransactionClient = prisma
 ): Promise<CardDesignConfig> {
-  const existing = await getProjectDesignConfig(projectId, currentTemplate);
-  const merged = normalizeCardDesign({ ...existing, ...partial });
-  await prisma.appSetting.upsert({
+  const existing = await getProjectDesignConfig(projectId, currentTemplate, client);
+  const merged = normalizeCardDesign({ ...existing, ...partial, template: partial.template ?? existing.template });
+  await client.appSetting.upsert({
     where: { key: `project_design:${projectId}` },
     update: { value: JSON.stringify(merged) },
     create: { key: `project_design:${projectId}`, value: JSON.stringify(merged) },
