@@ -509,6 +509,8 @@ export function ProjectWorkbench({
     card: WorkbenchCard,
     extra?: { reverifyIpa?: boolean; autoSplitPhonics?: boolean }
   ) {
+    const original = savedCards.find((item) => item.id === card.id);
+    if (!original) return;
     const submitted = drafts[card.id] ?? {};
     setSavingCardIds((prev) => new Set(prev).add(card.id));
     setBanner(null);
@@ -519,6 +521,7 @@ export function ProjectWorkbench({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...fields,
+          expected: CardContentSchema.parse(original),
           syllables: phonicsJson && !extra?.autoSplitPhonics ? parsePhonicsJson(card.phonicsJson) : undefined,
           ...extra,
         }),
@@ -526,21 +529,20 @@ export function ProjectWorkbench({
 
       const data = (await res.json()) as {
         card?: WorkbenchCard;
+        updatedFields?: (keyof WorkbenchCard)[];
         error?: string;
       };
 
-      if (!res.ok || !data.card) {
+      if (res.status === 409 || res.status === 404) {
+        throw new Error(`词卡「${original.word}」已更改或不存在，本次未保存。请先复制需要保留的修改，刷新后再核对。`);
+      }
+      if (!res.ok || data.card?.id !== card.id || !data.updatedFields) {
         throw new Error(data.error || "保存词卡失败");
       }
 
       const saved = data.card;
-      setSavedCards((prev) => prev.map((item) => item.id === card.id ? {
-        ...saved,
-        orderIndex: item.orderIndex,
-        images: item.images,
-        activeImageId: item.activeImageId,
-        status: item.status,
-      } : item));
+      const confirmed = Object.fromEntries(data.updatedFields.map((field) => [field, saved[field]]));
+      setSavedCards((prev) => prev.map((item) => item.id === card.id ? { ...item, ...confirmed } : item));
       setDrafts((current) => acknowledgeDraft(current, card.id, submitted));
       setBanner({
         tone: "success",

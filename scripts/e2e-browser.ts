@@ -47,6 +47,55 @@ function checkBundle(zip: Buffer) {
   assert.ok(names.some((name) => name.endsWith(".txt") && files.get(name)?.includes(meaning)));
 }
 
+async function saveReorderedDraft(page: Page, projectId: string) {
+  const other = await page.context().newPage();
+  const errors: string[] = [];
+  other.on("pageerror", (error) => errors.push(error.message));
+  other.on("response", (response) => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
+  });
+  try {
+    await other.goto(`/projects/${projectId}`, { waitUntil: "networkidle" });
+    await other.getByRole("button", { name: /词表与拼读/ }).click();
+    const group = { name: "词卡 pear（第 2 张）" };
+    const secondPear = other.getByRole("group", group);
+    const partOfSpeech = "n. (fruit)";
+    await secondPear.getByLabel("词性").fill(partOfSpeech);
+
+    const pear = page.getByRole("group", group);
+    await pear.getByLabel("中文释义").fill(meaning);
+    await pear.getByRole("button", { name: /上移词卡/ }).click();
+    await page.getByRole("button", { name: "保存第 1 张修改" }).click();
+    await page.getByText(/已保存词卡「pear」/).waitFor();
+
+    const save = other.getByRole("button", { name: "保存第 2 张修改" });
+    const cardUrl = "**/api/cards/*";
+    const release = Promise.withResolvers<void>();
+    await other.route(cardUrl, async (route) => {
+      await release.promise;
+      await route.continue();
+    }, { times: 1 });
+    await Promise.all([other.waitForRequest(cardUrl), save.click()]);
+    const draft = secondPear.getByLabel("中文释义");
+    const unsaved = "另一窗口的草稿";
+    await draft.fill(unsaved);
+    release.resolve();
+    await other.getByText(/已保存词卡「pear」/).waitFor();
+    const [conflict] = await Promise.all([other.waitForResponse(cardUrl), save.click()]);
+    assert.equal(conflict.status(), 409, "Stale edits must not overwrite the saved meaning");
+    await other.getByRole("alert").filter({ hasText: /复制.*刷新/ }).waitFor();
+    assert.equal(await draft.inputValue(), unsaved);
+    const saved = await page.request.get(`/api/projects/${projectId}`);
+    assert.equal(saved.status(), 200);
+    const [first] = (await saved.json()).project.cards;
+    assert.deepEqual([first.word, first.meaningZh, first.partOfSpeech], ["pear", meaning, partOfSpeech]);
+    assert.deepEqual(errors, [`409 ${conflict.url()}`]);
+  } finally {
+    await other.close();
+  }
+  console.log("Passed: a second tab kept its conflicting draft without replacing the saved meaning.");
+}
+
 async function createDeck(page: Page) {
   await page.goto("/", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "新建自定义词卡项目" }).click();
@@ -75,13 +124,9 @@ async function createDeck(page: Page) {
   await page.getByRole("group", { name: "词卡 apple（第 1 张）" }).waitFor();
   assert.equal(await input.inputValue(), "pear", "A slow add must not erase the next word");
   await input.press("Enter");
-  const pear = page.getByRole("group", { name: "词卡 pear（第 2 张）" });
-  await pear.waitFor();
+  await page.getByRole("group", { name: "词卡 pear（第 2 张）" }).waitFor();
   assert.equal(await input.inputValue(), "");
-  await pear.getByLabel("中文释义").fill(meaning);
-  await pear.getByRole("button", { name: /上移词卡/ }).click();
-  await page.getByRole("button", { name: "保存第 1 张修改" }).click();
-  await page.getByText(/已保存词卡「pear」/).waitFor();
+  await saveReorderedDraft(page, project.id);
   await page.getByRole("button", { name: "英音 UK" }).click();
   await page.getByRole("button", { name: "英音 UK", pressed: true }).waitFor();
   await page.getByRole("button", { name: /画风与生图/ }).click();
@@ -270,7 +315,8 @@ async function checkRenderPages(page: Page) {
 async function exercise(baseURL: string) {
   const browser = await launchHeadlessBrowser();
   try {
-    const page = await browser.newPage({ baseURL, reducedMotion: "reduce", viewport: { width: 375, height: 844 } });
+    const context = await browser.newContext({ baseURL, reducedMotion: "reduce", viewport: { width: 375, height: 844 } });
+    const page = await context.newPage();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(`${page.url()}: ${error.message}`));
     page.on("response", (response) => {
