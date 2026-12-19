@@ -461,7 +461,7 @@ export function ProjectWorkbench({
 
   async function handleAddSingleCard(e: React.FormEvent) {
     e.preventDefault();
-    if (!newWord.trim()) return;
+    if (addingWord || reordering || generating || !newWord.trim()) return;
     setAddingWord(true);
     setBanner(null);
 
@@ -480,7 +480,7 @@ export function ProjectWorkbench({
       }
       const added = data.card;
       setSavedCards((prev) => [...prev, added]);
-      setNewWord("");
+      setNewWord((current) => current === newWord ? "" : current);
     } catch (err) {
       setBanner({
         tone: "error",

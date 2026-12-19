@@ -62,12 +62,22 @@ async function createDeck(page: Page) {
   assert.equal(project.slug, title);
   await page.waitForURL(`/projects/${project.id}`);
   const input = page.getByLabel("快速添加单词");
-  for (const word of ["apple", "pear"]) {
-    await input.fill(word);
-    await input.press("Enter");
-    await page.getByRole("group", { name: `词卡 ${word}（` }).waitFor();
-  }
+  const cardsUrl = `**/api/projects/${project.id}/cards`;
+  const release = Promise.withResolvers<void>();
+  await page.route(cardsUrl, async (route) => {
+    await release.promise;
+    await route.continue();
+  }, { times: 1 });
+  await input.fill("apple");
+  await Promise.all([page.waitForRequest(cardsUrl), input.press("Enter")]);
+  await input.fill("pear");
+  release.resolve();
+  await page.getByRole("group", { name: "词卡 apple（第 1 张）" }).waitFor();
+  assert.equal(await input.inputValue(), "pear", "A slow add must not erase the next word");
+  await input.press("Enter");
   const pear = page.getByRole("group", { name: "词卡 pear（第 2 张）" });
+  await pear.waitFor();
+  assert.equal(await input.inputValue(), "");
   await pear.getByLabel("中文释义").fill(meaning);
   await pear.getByRole("button", { name: /上移词卡/ }).click();
   await page.getByRole("button", { name: "保存第 1 张修改" }).click();
