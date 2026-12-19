@@ -59,6 +59,13 @@ function CoverSheet({ variant, side, style, children }: {
   ) : sheet;
 }
 
+export function selectCoverCards(cards: CoverPreviewCard[]): CoverPreviewCard[] {
+  return [
+    ...cards.filter((card) => Boolean(card.imageUrl)),
+    ...cards.filter((card) => !card.imageUrl),
+  ].slice(0, 4).map(({ id, word, meaningZh, imageUrl }) => ({ id, word, meaningZh, imageUrl }));
+}
+
 export function CoverCardCanvas({
   title,
   topic,
@@ -72,10 +79,7 @@ export function CoverCardCanvas({
 }: CoverCardCanvasProps) {
   const cfg = normalizeCardDesign(design);
   const palette = getCardPalette(cfg.palette);
-  const featured = [
-    ...cards.filter((c) => Boolean(c.imageUrl)),
-    ...cards.filter((c) => !c.imageUrl),
-  ].slice(0, 4);
+  const featured = selectCoverCards(cards);
 
   return (
     <CoverSheet

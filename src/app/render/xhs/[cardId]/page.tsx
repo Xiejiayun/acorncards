@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db/prisma";
-import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
 import { getProjectDesignConfig } from "@/lib/ai/settings";
 import { parseDesignFromSearchParams } from "@/lib/theme/cardTemplates";
+import { XhsCard } from "../../XhsCards";
 
 export const dynamic = "force-dynamic";
 
@@ -47,21 +47,14 @@ export default async function RenderXhsCardPage({
   const accent = card.project.accent === "UK" ? "UK" : "US";
 
   return (
-    <div
-      id="xhs-card-root"
-      style={{ width: "621px", height: "828px", overflow: "hidden" }}
-    >
-      <WordCardCanvas
-        card={mapCardRecordToCanvasData(card)}
-        topic={card.project.topic}
-        accent={accent}
-        watermarkText={card.project.watermarkText}
-        cardIndex={cardIndex >= 0 ? cardIndex : 0}
-        totalCards={totalCards}
-        variant="xhs"
-        face="full"
-        design={effectiveDesign}
-      />
-    </div>
+    <XhsCard
+      card={mapCardRecordToCanvasData(card)}
+      topic={card.project.topic}
+      accent={accent}
+      watermarkText={card.project.watermarkText}
+      cardIndex={cardIndex >= 0 ? cardIndex : 0}
+      totalCards={totalCards}
+      design={effectiveDesign}
+    />
   );
 }

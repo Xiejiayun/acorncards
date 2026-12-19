@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CoverCardCanvas, TailCardCanvas } from "./CoverCardCanvas";
+import { CoverCardCanvas, selectCoverCards, TailCardCanvas } from "./CoverCardCanvas";
 
 const project = {
   title: "ElectroencephalographyAndCounterrevolutionaries",
@@ -11,6 +11,17 @@ const project = {
 };
 
 describe("print cover and learning plan", () => {
+  it("passes only four featured cards and their display fields to the cover", () => {
+    const cards = ["one", "two", "three", "four", "five", "six"].map((word, index) => ({
+      id: word, word, meaningZh: "", exampleEn: "Not shown on the cover",
+      imageUrl: index === 2 || index === 5 ? `${word}.png` : null,
+    }));
+    const featured = selectCoverCards(cards);
+    expect(featured.map((card) => card.word)).toEqual(["three", "six", "one", "two"]);
+    expect(featured[0]).toStrictEqual({ id: "three", word: "three", meaningZh: "", imageUrl: "three.png" });
+    expect(selectCoverCards(featured)).toStrictEqual(featured);
+  });
+
   it.each(["cover", "tail"])("scales only the %s preview and preserves the exported content", (side) => {
     const render = (variant: "preview" | "xhs", showWatermark = true) => {
       const props = { ...project, variant, design: { showWatermark } };
