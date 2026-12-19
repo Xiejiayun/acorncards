@@ -69,6 +69,8 @@ export interface VocabPhonicsTabProps {
   setNewWord: (v: string) => void;
   addingWord: boolean;
   reordering: boolean;
+  deletingCardId: string | null;
+  deleteBlocked: boolean;
   onAddSingleCard: (e: React.FormEvent) => void;
   savingCardIds: ReadonlySet<string>;
   drafts: CardDrafts;
@@ -101,6 +103,8 @@ export function VocabPhonicsTab({
   setNewWord,
   addingWord,
   reordering,
+  deletingCardId,
+  deleteBlocked,
   onAddSingleCard,
   savingCardIds,
   drafts,
@@ -111,7 +115,7 @@ export function VocabPhonicsTab({
   onCycleChunkType,
 }: VocabPhonicsTabProps) {
   return (
-    <fieldset disabled={generating && replaceExisting} className="min-w-0 space-y-6">
+    <fieldset disabled={!!deletingCardId || (generating && replaceExisting)} className="min-w-0 space-y-6">
       <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-base font-bold text-acorn-brown">
@@ -334,12 +338,12 @@ export function VocabPhonicsTab({
                       </button>
                       <button
                         type="button"
-                        disabled={reordering}
+                        disabled={deleteBlocked}
                         onClick={() => onDeleteCard(card.id)}
-                        className="rounded-lg p-1.5 text-misty-gray hover:bg-coral-red-soft hover:text-coral-red"
-                        aria-label="删除词卡"
+                        className="rounded-lg p-1.5 text-misty-gray hover:bg-coral-red-soft hover:text-coral-red disabled:opacity-50"
+                        aria-label={`删除词卡 ${card.word}（第 ${index + 1} 张）`}
                       >
-                        <Trash2 className="h-4 w-4" />
+                        {deletingCardId === card.id ? "删除中…" : <Trash2 className="h-4 w-4" />}
                       </button>
                     </div>
                   </div>

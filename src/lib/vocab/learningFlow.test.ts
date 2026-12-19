@@ -7,7 +7,8 @@ import { POST as createFromPack } from "@/app/api/projects/from-pack/route";
 import { POST as generateVocab } from "@/app/api/projects/[id]/generate-vocab/route";
 import { POST as duplicateProject } from "@/app/api/projects/[id]/duplicate/route";
 import { POST as addCard } from "@/app/api/projects/[id]/cards/route";
-import { PATCH as editCard } from "@/app/api/cards/[cardId]/route";
+import { DELETE as deleteCard, PATCH as editCard } from "@/app/api/cards/[cardId]/route";
+import { CardContentSchema } from "@/lib/vocab/cardContent";
 import { lookupIpa } from "@/lib/dict/ipaLookup";
 import { parsePhonicsJson, validatePhonicsMatch } from "@/lib/phonics/schema";
 
@@ -114,6 +115,37 @@ describe("Learning profile persistence through project APIs", () => {
     expect(verified).toMatchObject({ phoneticUS: card.phoneticUS, ipaVerified: true, ipaSource: "ipa-dict" });
     const phrase = (await (await edit({ word: "ice cream" })).json()).card;
     expect(phrase).toMatchObject({ ipaVerified: false, ipaSource: "composed" });
+  });
+
+  it("only deletes the confirmed card content, even after another editor changes it", async () => {
+    const { project } = await (await createFromPack(request({ packId: "everyday-joy" }))).json();
+    projectIds.push(project.id);
+    const original = await prisma.cardItem.findFirstOrThrow({ where: { projectId: project.id } });
+    const remove = (content: unknown) => deleteCard(
+      new Request("http://localhost/cards", { method: "DELETE", body: JSON.stringify(content) }),
+      { params: Promise.resolve({ cardId: original.id }) }
+    );
+    expect((await remove({ word: original.word })).status).toBe(400);
+    const saved = await prisma.cardItem.update({
+      where: { id: original.id }, data: { meaningZh: "另一位编辑刚保存的释义" },
+    });
+    expect((await remove(CardContentSchema.parse(original))).status).toBe(409);
+    expect(await prisma.cardItem.findUnique({ where: { id: saved.id } })).toEqual(saved);
+    await prisma.cardItem.update({ where: { id: original.id }, data: { orderIndex: 20 } });
+    expect((await remove(CardContentSchema.parse(saved))).status).toBe(200);
+    expect((await remove(CardContentSchema.parse(saved))).status).toBe(404);
+    expect(await prisma.cardItem.count({ where: { projectId: project.id } })).toBe(7);
+  });
+
+  it("keeps accepting deletes from clients without a content snapshot", async () => {
+    const { project } = await (await createFromPack(request({ packId: "everyday-joy" }))).json();
+    projectIds.push(project.id);
+    const card = await prisma.cardItem.findFirstOrThrow({ where: { projectId: project.id } });
+    const response = await deleteCard(new Request("http://localhost/cards", { method: "DELETE" }), {
+      params: Promise.resolve({ cardId: card.id }),
+    });
+    expect(response.status).toBe(200);
+    expect(await prisma.cardItem.findUnique({ where: { id: card.id } })).toBeNull();
   });
 
   it("does not replace a deck edited while the vocabulary provider was running", async () => {
