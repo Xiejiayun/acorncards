@@ -88,8 +88,28 @@ export function playQuizChime(correct: boolean): void {
       .webkitAudioContext;
   if (!AudioCtx) return;
 
+  let ctx: AudioContext;
   try {
-    const ctx = new AudioCtx();
+    ctx = new AudioCtx();
+  } catch (reason) {
+    console.warn("无法初始化闯关音效", reason);
+    return;
+  }
+
+  let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+  const release = async () => {
+    if (cleanupTimer === undefined) return;
+    clearTimeout(cleanupTimer);
+    cleanupTimer = undefined;
+    try {
+      await ctx.close();
+    } catch (reason) {
+      console.warn("无法关闭闯关音效", reason);
+    }
+  };
+  cleanupTimer = setTimeout(release, 2000);
+
+  try {
     const notes = correct ? [523.25, 659.25, 783.99, 1046.5] : [311.13, 277.18];
     const step = correct ? 0.08 : 0.14;
 
@@ -111,10 +131,12 @@ export function playQuizChime(correct: boolean): void {
 
       osc.connect(gain);
       gain.connect(ctx.destination);
+      if (idx === notes.length - 1) osc.onended = release;
       osc.start(ctx.currentTime + idx * step);
       osc.stop(ctx.currentTime + idx * step + 0.36);
     });
-  } catch {
-    // Non-fatal if browser blocks autoplay
+  } catch (reason) {
+    void release();
+    console.warn("无法播放闯关音效", reason);
   }
 }
