@@ -117,6 +117,22 @@ async function checkVocabulary(page: Page, cardCount: number) {
   await page.getByRole("button", { name: "粘贴自定义词表" }).click();
   await page.getByRole("textbox", { name: /^输入英文单词/ }).waitFor();
   console.log("Passed: vocabulary controls, per-card labels and click-to-focus.");
+
+  const meaning = first.getByLabel("中文释义", { exact: true });
+  await meaning.fill(`${await meaning.inputValue()} (unsaved)`);
+  const discard = page.getByRole("button", { name: "放弃第 1 张修改" });
+  await discard.waitFor();
+  assert.equal(await page.getByRole("link", { name: "开始学习与复习" }).count(), 0);
+  await page.getByRole("button", { name: /打印与分享/ }).click();
+  await page.getByText(/请先保存或放弃词卡修改/).waitFor();
+  const bundle = page.getByRole("button", { name: /一键导出完整资料包/ });
+  assert.equal(await bundle.count(), 0);
+  assert.equal(await page.getByRole("button", { name: /批量合成离线 MP3/ }).count(), 0);
+  page.once("dialog", (dialog) => dialog.type() === "confirm" && dialog.message().startsWith("放弃第 1 张词卡的未保存修改")
+    ? dialog.accept() : dialog.dismiss());
+  await discard.click();
+  await bundle.waitFor();
+  console.log("Passed: draft blocks stale study, print and audio actions until discarded.");
 }
 
 async function checkStudyProgress(page: Page) {
@@ -168,6 +184,12 @@ async function main() {
     const page = await browser.newPage({ reducedMotion: "reduce" });
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/api/**", (route) => {
+      const method = route.request().method();
+      if (["GET", "HEAD"].includes(method)) return route.continue();
+      errors.push(`Read-only smoke blocked an unexpected ${method} request`);
+      return route.abort();
+    });
     await page.goto(process.env.SMOKE_BASE_URL ?? "http://127.0.0.1:3000");
     await page.getByRole("heading", { name: /每一个阶段/ }).waitFor();
 
