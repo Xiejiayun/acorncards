@@ -41,6 +41,19 @@ async function checkStudio(page: Page, projectId: string) {
     await page.getByRole("tab", { name }).click();
     await page.getByRole("tab", { name, selected: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, name);
+    if (name === "自由精调") {
+      const preview = page.getByRole("group", { name: "当前词卡预览" });
+      const titles = (await picker.locator("option").allTextContents())
+        .map((text) => text.split(" · ")[0].trim());
+      const longest = titles.reduce(
+        (best, title, index) => title.length > titles[best].length ? index : best, 0,
+      );
+      await picker.selectOption(String(longest));
+      const label = preview.getByText(new RegExp(`^#${String(longest + 1).padStart(2, "0")} `));
+      await label.waitFor();
+      assert.ok(await label.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), "long preview title");
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, "longest word in preview");
+    }
   }
   console.log("Passed: studio preview controls at 4 widths × 2 reading sizes and all three views with gallery.");
 }

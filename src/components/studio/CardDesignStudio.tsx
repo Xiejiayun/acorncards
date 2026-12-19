@@ -492,7 +492,7 @@ export function CardDesignStudio({
             ))}
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Left Controls */}
             <div className="space-y-6 lg:col-span-7">
               <div className="space-y-3">
@@ -658,13 +658,13 @@ export function CardDesignStudio({
             </div>
 
             {/* Right Sticky Live Canvas Preview */}
-            <div className="lg:col-span-5">
+            <div role="group" aria-label="当前词卡预览" className="min-w-0 lg:col-span-5">
               <div className="sticky top-24 space-y-3 rounded-3xl border border-cream-border bg-gradient-to-b from-[#FAF9F4] to-[#F1F0E8] p-5 shadow-sm">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-phonics font-bold text-ink-brown">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="min-w-0 font-phonics font-bold text-ink-brown [overflow-wrap:anywhere]">
                     #{String(safeIndex + 1).padStart(2, "0")} {activeCard.word}
                   </span>
-                  <span className="rounded-full bg-cream-card px-2.5 py-0.5 text-[10.5px] font-semibold text-forest-green">
+                  <span className="shrink-0 rounded-full bg-cream-card px-2.5 py-0.5 text-[10.5px] font-semibold whitespace-nowrap text-forest-green">
                     {safeIndex + 1} / {cards.length}
                   </span>
                 </div>
