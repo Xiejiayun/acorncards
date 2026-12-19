@@ -23,7 +23,7 @@ export interface ArtLabTabProps {
   generatingCardId: string | null;
   uploadingCardId: string | null;
   onStartBatch: (opts: { onlyMissing?: boolean; cardIds?: string[] }) => void;
-  onUpdateLocalCard: (id: string, patch: Partial<WorkbenchCard>) => void;
+  onUpdateLocalCard: (id: string, patch: Pick<WorkbenchCard, "imagePrompt">) => void;
   onGenerateSingle: (card: WorkbenchCard) => void;
   onUploadImage: (cardId: string, file: File) => void;
   onSelectVersion: (cardId: string, imageId: string) => void;

@@ -20,6 +20,7 @@ import {
 } from "@/lib/phonics/schema";
 import { speakEnglish } from "@/lib/audio/browserSpeech";
 import type { WorkbenchCard } from "@/components/studio/ProjectWorkbench";
+import type { CardDraft, CardDrafts } from "./cardDrafts";
 
 function renderPhonicsPreview(syllables: PhonicsSyllable[]) {
   if (syllables.length === 0) return null;
@@ -68,8 +69,9 @@ export interface VocabPhonicsTabProps {
   setNewWord: (v: string) => void;
   addingWord: boolean;
   onAddSingleCard: (e: React.FormEvent) => void;
-  savingCardId: string | null;
-  onUpdateLocalCard: (id: string, patch: Partial<WorkbenchCard>) => void;
+  savingCardIds: ReadonlySet<string>;
+  drafts: CardDrafts;
+  onUpdateLocalCard: (id: string, patch: CardDraft) => void;
   onSaveCard: (
     card: WorkbenchCard,
     extra?: { reverifyIpa?: boolean; autoSplitPhonics?: boolean }
@@ -98,7 +100,8 @@ export function VocabPhonicsTab({
   setNewWord,
   addingWord,
   onAddSingleCard,
-  savingCardId,
+  savingCardIds,
+  drafts,
   onUpdateLocalCard,
   onSaveCard,
   onDeleteCard,
@@ -239,7 +242,7 @@ export function VocabPhonicsTab({
           <div className="space-y-4">
             {cards.map((card, index) => {
               const syllables = parsePhonicsJson(card.phonicsJson);
-              const isSaving = savingCardId === card.id;
+              const isSaving = savingCardIds.has(card.id);
 
               return (
                 <div
@@ -304,7 +307,8 @@ export function VocabPhonicsTab({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {drafts[card.id] && !isSaving && <span className="text-xs text-acorn-brown">未保存</span>}
                       <button
                         type="button"
                         disabled={isSaving}
