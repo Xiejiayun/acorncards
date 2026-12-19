@@ -6,6 +6,7 @@ import {
   cardAudioTracks,
   createTTSProvider,
   hasAudioFile,
+  matchingAudioPath,
   saveAudioAssetFile,
 } from "@/lib/ai/tts";
 import { DATA_DIR, getProjectAssetsDir } from "@/lib/paths";
@@ -50,15 +51,15 @@ export async function POST(
     const errors: Array<{ word: string; error: string }> = [];
 
     for (const card of project.cards) {
-      for (const { kind, request, cacheKey } of cardAudioTracks(card, project.accent)) {
+      for (const track of cardAudioTracks(card, project.accent)) {
+        const { kind, request, cacheKey } = track;
         const { accent, voiceId } = request;
-        const expectedPath = path.join(
-          getProjectAssetsDir(project.slug),
-          "audio",
-          `${cacheKey}.mp3`
-        );
-
         try {
+          if (matchingAudioPath(card.audios, track)) {
+            cachedHits += 1;
+            continue;
+          }
+          const expectedPath = path.join(getProjectAssetsDir(project.slug), "audio", `${cacheKey}.mp3`);
           let relativePath: string;
           let durationMs: number;
           const existing = card.audios.find(

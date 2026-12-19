@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { AudioAsset } from "@prisma/client";
 import type { AppSettingsData } from "@/lib/ai/settings";
 import type { TTSProvider, TTSRequest, TTSResult } from "@/lib/ai/types";
 import { DATA_DIR, ensureDir, getProjectAssetsDir } from "@/lib/paths";
+import { resolveSafeDataPath } from "@/lib/storage/assets";
 
 export function computeTtsCacheKey(req: TTSRequest): string {
   return crypto
@@ -93,6 +95,19 @@ export function createTTSProvider(
 export function hasAudioFile(filePath: string): boolean {
   const stats = fs.statSync(filePath, { throwIfNoEntry: false });
   return Boolean(stats?.isFile() && stats.size > 0);
+}
+
+export function matchingAudioPath(
+  audios: Pick<AudioAsset, "kind" | "accent" | "voiceId" | "filePath">[],
+  { kind, request, cacheKey }: ReturnType<typeof cardAudioTracks>[number]
+) {
+  for (const asset of audios) {
+    if (asset.kind !== kind || asset.accent !== request.accent || asset.voiceId !== request.voiceId ||
+        path.posix.basename(asset.filePath) !== `${cacheKey}.mp3`) continue;
+    const file = resolveSafeDataPath(asset.filePath.split("/"));
+    if (file && hasAudioFile(file)) return file;
+  }
+  return null;
 }
 
 export function saveAudioAssetFile(params: {

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST as create } from "@/app/api/projects/route";
 import { POST as fromPack } from "@/app/api/projects/from-pack/route";
+import { POST as duplicate } from "@/app/api/projects/[id]/duplicate/route";
 import { DELETE, PATCH } from "@/app/api/projects/[id]/route";
 import { getProjectDesignConfig } from "@/lib/ai/settings";
 import { prisma } from "./prisma";
@@ -39,6 +40,60 @@ afterEach(async () => {
 });
 
 describe("Project design persistence", () => {
+  it("preserves card order and independent image history when copying twice concurrently", async () => {
+    const { id, slug } = await fixture();
+    const card = await prisma.cardItem.create({ data: { projectId: id, word: "apple", orderIndex: 5 } });
+    await prisma.cardItem.create({ data: { projectId: id, word: "kiwi", orderIndex: 1 } });
+    const image = { cardItemId: card.id, model: "test", provider: "fixture", promptUsed: "fruit" };
+    const older = await prisma.imageAsset.create({
+      data: { ...image, filePath: "red.png", createdAt: new Date("2024-01-01") },
+    });
+    await prisma.imageAsset.create({ data: { ...image, filePath: "green.png", createdAt: new Date("2024-02-01") } });
+    await prisma.cardItem.update({ where: { id: card.id }, data: { activeImageId: older.id } });
+    const copy = async () => {
+      const response = await duplicate(post({}), { params: Promise.resolve({ id }) });
+      expect(response.status).toBe(201);
+      const { project } = await response.json();
+      projects.push(project.id);
+      return project;
+    };
+    const copies = await Promise.all([copy(), copy()]);
+    expect(copies.map((item) => item.slug).sort()).toEqual([`${slug}-copy`, `${slug}-copy-2`]);
+    await remove(id);
+    for (const project of copies) {
+      const cards = await prisma.cardItem.findMany({
+        where: { projectId: project.id }, orderBy: { orderIndex: "asc" },
+        include: { images: { orderBy: { createdAt: "desc" } } },
+      });
+      expect(cards.map((item) => item.word)).toEqual(["kiwi", "apple"]);
+      expect(cards[1].images.map((item) => item.filePath)).toEqual(["green.png", "red.png"]);
+      expect(cards[1].activeImageId).toBe(cards[1].images[1].id);
+      expect(cards[1].activeImageId).not.toBe(older.id);
+      expect((await getProjectDesignConfig(project.id)).template).toBe("editorial");
+    }
+  });
+
+  it("does not leave a partial duplicate when copying a card fails", async () => {
+    const { id, slug } = await fixture();
+    await prisma.cardItem.createMany({
+      data: ["pear", "apple"].map((word, orderIndex) => ({ word, orderIndex, projectId: id })),
+    });
+    const trigger = `fail_copy_${id}`;
+    await prisma.$executeRawUnsafe(`CREATE TRIGGER ${trigger} BEFORE INSERT ON CardItem
+      WHEN NEW.word = 'apple' AND NEW.projectId IN (SELECT id FROM Project WHERE slug = '${slug}-copy')
+      BEGIN SELECT RAISE(ABORT, 'intentional copy failure'); END`);
+    try {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const response = await duplicate(post({}), { params: Promise.resolve({ id }) });
+      expect(response.status).toBe(500);
+      expect(await prisma.project.count({ where: { slug: `${slug}-copy` } })).toBe(0);
+      expect(await prisma.cardItem.count({ where: { projectId: id } })).toBe(2);
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigger}`);
+      await prisma.project.deleteMany({ where: { slug: `${slug}-copy` } });
+    }
+  });
+
   it("allocates distinct slugs for concurrent creations and reuses an available suffix", async () => {
     const title = `design-${randomUUID()}`;
     const created = await Promise.all([fixture(title), fixture(title), fixture(title)]);
