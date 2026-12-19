@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
+import { nextCardIndex } from "@/lib/db/cardOrder";
 import { getAppSettings } from "@/lib/ai/settings";
 import {
   createLLMProvider,
@@ -122,10 +123,7 @@ export async function POST(
         )) return null;
         await transaction.cardItem.deleteMany({ where: { projectId: id } });
       } else {
-        const last = await transaction.cardItem.findFirst({
-          where: { projectId: id }, orderBy: { orderIndex: "desc" }, select: { orderIndex: true },
-        });
-        baseOrder = (last?.orderIndex ?? -1) + 1;
+        baseOrder = await nextCardIndex(transaction, id);
       }
       return Promise.all(verifiedItems.map((item, idx) =>
         transaction.cardItem.create({

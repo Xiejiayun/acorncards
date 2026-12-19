@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
+import { nextCardIndex } from "@/lib/db/cardOrder";
 import { verifyVocabEntry } from "@/lib/dict/ipaLookup";
 import { heuristicPhonicsSplit } from "@/lib/phonics/schema";
 import { getStarterCardByWord } from "@/lib/vocab/starterPacks";
@@ -22,7 +23,7 @@ export async function POST(
     const { id } = await context.params;
     const project = await prisma.project.findUnique({
       where: { id },
-      include: { cards: { select: { orderIndex: true } } },
+      select: { id: true },
     });
 
     if (!project) {
@@ -51,29 +52,27 @@ export async function POST(
       imagePromptSubject: parsed.data.imagePrompt ?? seed?.imagePromptSubject ?? "",
     });
 
-    const nextOrder = project.cards.reduce(
-      (max, c) => Math.max(max, c.orderIndex + 1),
-      0
-    );
-
-    const card = await prisma.cardItem.create({
-      data: {
-        projectId: id,
-        orderIndex: nextOrder,
-        word: verified.word,
-        phoneticUS: verified.phoneticUS,
-        phoneticUK: verified.phoneticUK,
-        ipaVerified: verified.ipaVerified,
-        ipaSource: verified.ipaSource,
-        phonicsJson: JSON.stringify(verified.syllables),
-        meaningZh: verified.meaningZh,
-        partOfSpeech: verified.partOfSpeech,
-        exampleEn: verified.exampleEn,
-        exampleZh: verified.exampleZh,
-        imagePrompt: verified.imagePromptSubject,
-        status: "draft",
-      },
-      include: { images: true, audios: true },
+    const card = await prisma.$transaction(async (transaction) => {
+      const orderIndex = await nextCardIndex(transaction, id);
+      return transaction.cardItem.create({
+        data: {
+          projectId: id,
+          orderIndex,
+          word: verified.word,
+          phoneticUS: verified.phoneticUS,
+          phoneticUK: verified.phoneticUK,
+          ipaVerified: verified.ipaVerified,
+          ipaSource: verified.ipaSource,
+          phonicsJson: JSON.stringify(verified.syllables),
+          meaningZh: verified.meaningZh,
+          partOfSpeech: verified.partOfSpeech,
+          exampleEn: verified.exampleEn,
+          exampleZh: verified.exampleZh,
+          imagePrompt: verified.imagePromptSubject,
+          status: "draft",
+        },
+        include: { images: true, audios: true },
+      });
     });
 
     return NextResponse.json({ card }, { status: 201 });
