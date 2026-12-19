@@ -824,7 +824,7 @@ export function ProjectWorkbench({
                 </button>
 
                 {showFullDeckGallery && (
-                  <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                     {cards.slice(0, galleryCount).map((card, idx) => (
                       <div key={`deck-${card.id}`} className="cv-card-item space-y-1.5">
                         <WordCardCanvas
