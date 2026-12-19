@@ -23,6 +23,7 @@ import type { BatchImageJobState } from "@/lib/ai/imageService";
 import { WordCardCanvas } from "@/components/cards/WordCardCanvas";
 import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
+import { acknowledgeDraft, mergeArtwork, type CardDraft, type CardDrafts } from "./cardDrafts";
 import {
   designConfigToQueryString,
   normalizeCardDesign,
@@ -91,7 +92,12 @@ export function ProjectWorkbench({
   initialProject: WorkbenchProject;
 }) {
   const [project, setProject] = useState<WorkbenchProject>(initialProject);
-  const [cards, setCards] = useState<WorkbenchCard[]>(initialProject.cards);
+  const [savedCards, setSavedCards] = useState(initialProject.cards);
+  const [drafts, setDrafts] = useState<CardDrafts>({});
+  const cards = useMemo(() => savedCards.map((card) =>
+    drafts[card.id] ? { ...card, ...drafts[card.id] } : card
+  ), [savedCards, drafts]);
+  const pendingCount = Object.keys(drafts).length;
   const [activeTab, setActiveTab] = useState<StudioTab>(
     initialProject.cards.length === 0 ? "vocab" : "design"
   );
@@ -109,7 +115,7 @@ export function ProjectWorkbench({
 
   const [newWord, setNewWord] = useState("");
   const [addingWord, setAddingWord] = useState(false);
-  const [savingCardId, setSavingCardId] = useState<string | null>(null);
+  const [savingCardIds, setSavingCardIds] = useState(new Set<string>());
   const [generatingCardId, setGeneratingCardId] = useState<string | null>(null);
   const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
   const [batchJob, setBatchJob] = useState<BatchImageJobState | null>(null);
@@ -156,9 +162,8 @@ export function ProjectWorkbench({
     const res = await fetch(`/api/projects/${project.id}`);
     if (!res.ok) return;
     const data = (await res.json()) as { project?: WorkbenchProject };
-    if (data.project) {
-      setCards(data.project.cards);
-    }
+    const updates = data.project?.cards;
+    if (updates) setSavedCards((current) => mergeArtwork(current, updates));
   }
 
   useEffect(() => {
@@ -236,9 +241,9 @@ export function ProjectWorkbench({
       if (!res.ok || !data.card) {
         throw new Error(data.error || "单张生图失败");
       }
-      setCards((prev) =>
-        prev.map((c) => (c.id === card.id ? data.card! : c))
-      );
+      const generated = data.card;
+      setSavedCards((current) => mergeArtwork(current, [generated], true));
+      setDrafts((current) => acknowledgeDraft(current, card.id, { imagePrompt: card.imagePrompt }));
       setBanner({
         tone: "success",
         text: `词卡「${card.word}」插画已生成（当前共保留 ${data.card.images.length} 个历史版本）。`,
@@ -270,7 +275,8 @@ export function ProjectWorkbench({
       if (!res.ok || !data.card) {
         throw new Error(data.error || "上传图片失败");
       }
-      setCards((prev) => prev.map((c) => (c.id === cardId ? data.card! : c)));
+      const uploaded = data.card;
+      setSavedCards((current) => mergeArtwork(current, [uploaded]));
       setBanner({
         tone: "success",
         text: `已为词卡「${data.card.word}」上传本地插画。`,
@@ -293,11 +299,8 @@ export function ProjectWorkbench({
     });
     if (res.ok) {
       const data = (await res.json()) as { card?: WorkbenchCard };
-      if (data.card) {
-        setCards((prev) =>
-          prev.map((c) => (c.id === cardId ? data.card! : c))
-        );
-      }
+      const selected = data.card;
+      if (selected) setSavedCards((current) => mergeArtwork(current, [selected]));
     }
   }
 
@@ -368,9 +371,9 @@ export function ProjectWorkbench({
         throw new Error(data.error || "词表生成失败");
       }
 
-      setCards((prev) =>
-        replaceExisting ? data.cards! : [...prev, ...data.cards!]
-      );
+      const created = data.cards;
+      setSavedCards((prev) => replaceExisting ? created : [...prev, ...created]);
+      if (replaceExisting) setDrafts({});
 
       const summary = `已生成 ${data.meta?.total ?? data.cards.length} 个词条（权威词典校验通过 ${data.meta?.verifiedCount ?? 0} 个${
         data.meta?.mismatches?.length
@@ -417,7 +420,8 @@ export function ProjectWorkbench({
       if (!res.ok || !data.card) {
         throw new Error(data.error || "添加词条失败");
       }
-      setCards((prev) => [...prev, data.card!]);
+      const added = data.card;
+      setSavedCards((prev) => [...prev, added]);
       setNewWord("");
     } catch (err) {
       setBanner({
@@ -429,17 +433,16 @@ export function ProjectWorkbench({
     }
   }
 
-  function updateLocalCard(cardId: string, patch: Partial<WorkbenchCard>) {
-    setCards((prev) =>
-      prev.map((c) => (c.id === cardId ? { ...c, ...patch } : c))
-    );
+  function updateLocalCard(cardId: string, patch: CardDraft) {
+    setDrafts((prev) => ({ ...prev, [cardId]: { ...prev[cardId], ...patch } }));
   }
 
   async function handleSaveCard(
     card: WorkbenchCard,
     extra?: { reverifyIpa?: boolean; autoSplitPhonics?: boolean }
   ) {
-    setSavingCardId(card.id);
+    const submitted = drafts[card.id] ?? {};
+    setSavingCardIds((prev) => new Set(prev).add(card.id));
     setBanner(null);
     try {
       const syllables = parsePhonicsJson(card.phonicsJson);
@@ -470,9 +473,15 @@ export function ProjectWorkbench({
         throw new Error(data.error || "保存词卡失败");
       }
 
-      setCards((prev) =>
-        prev.map((c) => (c.id === card.id ? data.card! : c))
-      );
+      const saved = data.card;
+      setSavedCards((prev) => prev.map((item) => item.id === card.id ? {
+        ...saved,
+        orderIndex: item.orderIndex,
+        images: item.images,
+        activeImageId: item.activeImageId,
+        status: item.status,
+      } : item));
+      setDrafts((current) => acknowledgeDraft(current, card.id, submitted));
       setBanner({
         tone: "success",
         text: `已保存词卡「${data.card.word}」${extra?.reverifyIpa ? "并重新校验权威音标" : ""}。`,
@@ -483,24 +492,33 @@ export function ProjectWorkbench({
         text: err instanceof Error ? err.message : "保存失败",
       });
     } finally {
-      setSavingCardId(null);
+      setSavingCardIds((prev) => {
+        const next = new Set(prev);
+        next.delete(card.id);
+        return next;
+      });
     }
   }
 
   async function handleDeleteCard(cardId: string) {
     const res = await fetch(`/api/cards/${cardId}`, { method: "DELETE" });
     if (res.ok) {
-      setCards((prev) => prev.filter((c) => c.id !== cardId));
+      setSavedCards((prev) => prev.filter((c) => c.id !== cardId));
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[cardId];
+        return next;
+      });
     }
   }
 
   async function handleMoveCard(index: number, delta: -1 | 1) {
     const target = index + delta;
     if (target < 0 || target >= cards.length) return;
-    const reordered = [...cards];
+    const reordered = [...savedCards];
     const [moved] = reordered.splice(index, 1);
     reordered.splice(target, 0, moved);
-    setCards(reordered);
+    setSavedCards(reordered);
 
     await fetch(`/api/projects/${project.id}/reorder`, {
       method: "PATCH",
@@ -683,6 +701,11 @@ export function ProjectWorkbench({
           })}
         </div>
 
+        {pendingCount > 0 && (
+          <p role="status" className="mt-4 text-sm font-semibold text-acorn-brown">
+            {pendingCount} 张词卡有未保存的修改。请在「词表与拼读」中保存后再学习、导出或离开。
+          </p>
+        )}
         {banner && (
           <div
             role={banner.tone === "error" ? "alert" : "status"}
@@ -719,7 +742,8 @@ export function ProjectWorkbench({
           setNewWord={setNewWord}
           addingWord={addingWord}
           onAddSingleCard={handleAddSingleCard}
-          savingCardId={savingCardId}
+          savingCardIds={savingCardIds}
+          drafts={drafts}
           onUpdateLocalCard={updateLocalCard}
           onSaveCard={handleSaveCard}
           onDeleteCard={handleDeleteCard}
