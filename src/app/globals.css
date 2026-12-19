@@ -142,6 +142,29 @@ button:disabled {
   contain-intrinsic-size: 280px 410px;
 }
 
+.word-card-preview {
+  width: 100%;
+  container-type: inline-size;
+}
+
+/* Keep a 380px layout for fixed-size phonics and captions, even in small thumbnails. */
+.word-card-preview > [data-word-card] {
+  overflow-wrap: anywhere;
+  zoom: clamp(0.25, 100cqi / 380px, 1);
+}
+
+@supports not (zoom: calc(1cqi / 1px)) {
+  @container (max-width: 380px) {
+    .word-card-preview > [data-word-card] { zoom: 0.7; }
+  }
+  @container (max-width: 270px) {
+    .word-card-preview > [data-word-card] { zoom: 0.5; }
+  }
+  @container (max-width: 190px) {
+    .word-card-preview > [data-word-card] { zoom: 0.36; }
+  }
+}
+
 .studio-shell[data-reading-size="large"] {
   font-size: 18px;
 }

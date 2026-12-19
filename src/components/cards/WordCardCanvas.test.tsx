@@ -26,6 +26,16 @@ const newIllustratedTemplates: CardTemplateId[] = [
 ];
 
 describe("text-first cards and print faces", () => {
+  it.each(["storybook", "editorial"] as const)("scales %s only inside interactive previews", (template) => {
+    const props = { card, topic: "Work", accent: "UK", watermarkText: "Cards", template } as const;
+    expect(renderToStaticMarkup(<WordCardCanvas {...props} />)).toContain('class="word-card-preview"');
+    for (const variant of ["pdf", "xhs"] as const) {
+      const output = renderToStaticMarkup(<WordCardCanvas {...props} variant={variant} />);
+      expect(output).not.toContain("word-card-preview");
+      expect(output).toContain(`data-card-template="${template}"`);
+    }
+  });
+
   it.each(textTemplates)("renders %s with complete study content without requiring an illustration", (template) => {
     const markup = renderToStaticMarkup(<WordCardCanvas card={card} topic="Working together" accent="UK" watermarkText="My vocabulary" design={{ template }} variant="xhs" />);
     expect(markup).toContain('width:621px;height:828px');

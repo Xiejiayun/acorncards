@@ -53,6 +53,24 @@ async function checkStudio(page: Page, projectId: string) {
       await label.waitFor();
       assert.ok(await label.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), "long preview title");
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, "longest word in preview");
+      const clipped = await preview.locator("[data-word-card]").evaluate(async (card) => {
+        await document.fonts.ready;
+        const bounds = card.getBoundingClientRect();
+        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        const outside: string[] = [];
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const text = node.textContent?.trim();
+          if (!text || node.parentElement?.closest('svg, [aria-hidden="true"], .truncate')) continue;
+          range.selectNodeContents(node);
+          const box = range.getBoundingClientRect();
+          if (box.width && (box.left < bounds.left - 1 || box.right > bounds.right + 1 ||
+              box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1)) outside.push(text);
+        }
+        return outside;
+      });
+      assert.deepEqual(clipped, [], "preview study content should fit within the card");
     }
   }
   console.log("Passed: studio preview controls at 4 widths × 2 reading sizes and all three views with gallery.");
