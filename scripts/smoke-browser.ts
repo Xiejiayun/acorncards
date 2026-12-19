@@ -9,6 +9,24 @@ async function setReadingSize(page: Page, large: boolean) {
   await page.locator(`[data-reading-size="${large ? "large" : "standard"}"]`).waitFor();
 }
 
+async function clippedText(card: Element) {
+  await document.fonts.ready;
+  const bounds = card.getBoundingClientRect();
+  const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  const outside: string[] = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const text = node.textContent?.trim();
+    if (!text || node.parentElement?.closest('svg, [aria-hidden="true"], .truncate')) continue;
+    range.selectNodeContents(node);
+    const box = range.getBoundingClientRect();
+    if (box.width && (box.left < bounds.left - 1 || box.right > bounds.right + 1 ||
+        box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1)) outside.push(text);
+  }
+  return outside;
+}
+
 async function checkStudio(page: Page, projectId: string) {
   await page.goto(new URL(`/projects/${encodeURIComponent(projectId)}`, page.url()).href);
   const picker = page.getByRole("combobox", { name: "选择要预览的词卡" });
@@ -63,23 +81,7 @@ async function checkStudio(page: Page, projectId: string) {
       await label.waitFor();
       assert.ok(await label.evaluate((element) => element.scrollWidth <= element.clientWidth + 1), "long preview title");
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320, "longest word in preview");
-      const clipped = await preview.locator("[data-word-card]").evaluate(async (card) => {
-        await document.fonts.ready;
-        const bounds = card.getBoundingClientRect();
-        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-        const range = document.createRange();
-        const outside: string[] = [];
-        while (walker.nextNode()) {
-          const node = walker.currentNode;
-          const text = node.textContent?.trim();
-          if (!text || node.parentElement?.closest('svg, [aria-hidden="true"], .truncate')) continue;
-          range.selectNodeContents(node);
-          const box = range.getBoundingClientRect();
-          if (box.width && (box.left < bounds.left - 1 || box.right > bounds.right + 1 ||
-              box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1)) outside.push(text);
-        }
-        return outside;
-      });
+      const clipped = await preview.locator("[data-word-card]").evaluate(clippedText);
       assert.deepEqual(clipped, [], "preview study content should fit within the card");
     }
   }
@@ -143,6 +145,21 @@ async function checkVocabulary(page: Page, cardCount: number) {
   await discard.click();
   await bundle.waitFor();
   console.log("Passed: draft blocks stale study, print and audio actions until discarded.");
+
+  const sheets = page.locator("[data-cover-card]");
+  assert.equal(await sheets.count(), 2);
+  for (const width of [320, 375, 640, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const large of [false, true]) {
+      await setReadingSize(page, large);
+      const context = `print previews ${width}px / large=${large}`;
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, context);
+      for (const sheet of await sheets.all()) {
+        assert.deepEqual(await sheet.evaluate(clippedText), [], `${context}: ${await sheet.getAttribute("data-cover-card")}`);
+      }
+    }
+  }
+  console.log("Passed: cover and learning plan text at 6 widths and both reading sizes.");
 }
 
 async function checkStudyProgress(page: Page) {

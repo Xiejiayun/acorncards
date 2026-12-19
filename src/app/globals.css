@@ -142,9 +142,14 @@ button:disabled {
   contain-intrinsic-size: 280px 410px;
 }
 
-.word-card-preview {
+.word-card-preview,
+.cover-card-preview {
   width: 100%;
   container-type: inline-size;
+}
+
+.cover-card-preview > [data-cover-card] {
+  zoom: clamp(0.25, 100cqi / 621px, 1);
 }
 
 /* Keep a 380px layout for fixed-size phonics and captions, even in small thumbnails. */
@@ -154,6 +159,13 @@ button:disabled {
 }
 
 @supports not (zoom: calc(1cqi / 1px)) {
+  .cover-card-preview > [data-cover-card] { zoom: 0.4; }
+  @container (min-width: 320px) {
+    .cover-card-preview > [data-cover-card] { zoom: 0.5; }
+  }
+  @container (min-width: 430px) {
+    .cover-card-preview > [data-cover-card] { zoom: 0.68; }
+  }
   @container (max-width: 380px) {
     .word-card-preview > [data-word-card] { zoom: 0.7; }
   }
