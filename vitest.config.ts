@@ -9,6 +9,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    globalSetup: "./tests/testDatabase.ts",
+    setupFiles: ["./tests/setup.ts"],
     include: ["src/**/*.test.ts", "src/**/*.test.tsx", "tests/**/*.test.ts"],
     fileParallelism: false,
   },
