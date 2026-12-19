@@ -19,6 +19,7 @@ import {
 } from "@/components/cards/WordCardCanvas";
 import type { CardDesignConfig } from "@/lib/theme/cardTemplates";
 import { ReviewSession } from "@/components/studio/ReviewSession";
+import { buildQuizOptions } from "@/lib/vocab/quizOptions";
 import {
   playQuizChime,
   speakEnglish,
@@ -34,26 +35,6 @@ export interface KidsPlayArenaProps {
   design: CardDesignConfig;
   cards: WordCardData[];
   learningProfile?: string;
-}
-
-function buildQuizOptions(
-  cards: WordCardData[],
-  targetIdx: number
-): WordCardData[] {
-  const target = cards[targetIdx];
-  const others = cards.filter((_, idx) => idx !== targetIdx);
-  // Deterministic shuffle per targetIdx for stable hydration
-  const sortedOthers = [...others].sort((a, b) => {
-    const ha = (a.word.charCodeAt(0) + targetIdx * 13) % 29;
-    const hb = (b.word.charCodeAt(0) + targetIdx * 13) % 29;
-    return ha - hb;
-  });
-  const pool = [target, ...sortedOthers.slice(0, 3)];
-  return pool.sort((a, b) => {
-    const ha = (a.word.length * 7 + targetIdx * 5 + a.word.charCodeAt(0)) % 17;
-    const hb = (b.word.length * 7 + targetIdx * 5 + b.word.charCodeAt(0)) % 17;
-    return ha - hb;
-  });
 }
 
 export function KidsPlayArena({
@@ -166,16 +147,15 @@ export function KidsPlayArena({
 
   useEffect(() => clearTimers, [clearTimers]);
 
-  const quizTarget = cards[quizRound % Math.max(1, cards.length)];
+  const quizTarget = cards[quizRound];
   const quizOptions = useMemo(
-    () =>
-      cards.length > 0
-        ? buildQuizOptions(cards, quizRound % cards.length)
-        : [],
+    () => buildQuizOptions(cards, quizRound),
     [cards, quizRound]
   );
+  const canQuiz = quizOptions.length > 1;
 
   function startQuiz() {
+    if (!canQuiz) return;
     clearTimers();
     setActiveSyllable(null);
     setMode("quiz");
@@ -276,8 +256,10 @@ export function KidsPlayArena({
           <button
             type="button"
             aria-pressed={mode === "quiz"}
+            disabled={!canQuiz}
+            aria-describedby={canQuiz ? undefined : "quiz-requirement"}
             onClick={startQuiz}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm ${
               mode === "quiz"
                 ? "bg-coral-red text-white shadow-xs"
                 : "text-ink-brown hover:bg-cream-card"
@@ -287,6 +269,11 @@ export function KidsPlayArena({
             听音找图闯关
           </button>
         </div>
+        {!canQuiz && (
+          <p id="quiz-requirement" className="w-full text-sm text-acorn-brown">
+            听音闯关需要至少 2 个不同的单词或短语。可以先翻卡或专注复习。
+          </p>
+        )}
       </div>
 
       {mode === "review" ? <ReviewSession cards={cards} accent={accent} /> : mode === "flashcard" && currentCard ? (
