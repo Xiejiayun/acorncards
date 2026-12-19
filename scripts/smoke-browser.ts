@@ -95,6 +95,28 @@ async function checkStudio(page: Page, projectId: string) {
   await page.keyboard.press("Tab");
   assert.ok(await page.getByLabel(/^上传本地图 #1 /).evaluate((field) => field === document.activeElement));
   console.log("Passed: studio previews and artwork at 4 widths × 2 reading sizes, gallery and keyboard upload focus.");
+  await checkVocabulary(page, cardCount);
+}
+
+async function checkVocabulary(page: Page, cardCount: number) {
+  await page.getByRole("button", { name: /词表与拼读/ }).click();
+  await page.getByRole("textbox", { name: "学习主题描述" }).waitFor();
+  await page.getByRole("spinbutton", { name: "词条数量" }).waitFor();
+  await page.getByRole("textbox", { name: "快速添加单词" }).waitFor();
+  const groups = page.getByRole("group", { name: /^词卡 .+（第 \d+ 张）$/ });
+  assert.equal(await groups.count(), cardCount);
+  const fields = groups.getByRole("textbox");
+  assert.equal(await fields.count(), cardCount * 7);
+  assert.ok(await fields.evaluateAll((inputs) => inputs.every((input) =>
+    input instanceof HTMLInputElement && input.labels?.length === 1 && input.labels[0].control === input,
+  )), "every vocabulary input must have its own label");
+  const first = groups.first();
+  await first.getByText("英文单词", { exact: true }).click();
+  assert.ok(await first.getByLabel("英文单词", { exact: true }).evaluate((field) => field === document.activeElement));
+  await first.getByRole("button", { name: /^保存词卡 .+（第 1 张）$/ }).waitFor();
+  await page.getByRole("button", { name: "粘贴自定义词表" }).click();
+  await page.getByRole("textbox", { name: /^输入英文单词/ }).waitFor();
+  console.log("Passed: vocabulary controls, per-card labels and click-to-focus.");
 }
 
 async function checkStudyProgress(page: Page) {
