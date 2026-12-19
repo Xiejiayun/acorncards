@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/db/prisma";
 import { AcornIcon } from "@/components/cards/AcornEmblem";
 import {
   WordCardCanvas,
@@ -7,11 +6,9 @@ import {
 } from "@/components/cards/WordCardCanvas";
 import {
   chunkCardsForA4,
-  mapCardRecordToCanvasData,
   mirrorGridForDuplexBack,
 } from "@/lib/export/cardMapper";
-import { getProjectDesignConfig } from "@/lib/ai/settings";
-import { parseDesignFromSearchParams } from "@/lib/theme/cardTemplates";
+import { readRenderSnapshot } from "@/lib/export/renderSnapshot";
 
 export const dynamic = "force-dynamic";
 
@@ -42,31 +39,13 @@ export default async function RenderPdfProjectPage({
   const query = await searchParams;
   const isDuplex = query.mode === "duplex";
 
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    include: {
-      cards: {
-        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: {
-          images: { orderBy: { createdAt: "desc" } },
-        },
-      },
-    },
-  });
-
-  if (!project) {
-    notFound();
-  }
-
-  const savedDesign = await getProjectDesignConfig(
-    project.id,
-    project.cardTemplate
-  );
-  const effectiveDesign = parseDesignFromSearchParams(query, savedDesign);
+  const snapshot = await readRenderSnapshot(projectId, query);
+  if (!snapshot) notFound();
+  const { project, cards, design: effectiveDesign } = snapshot;
 
   const accent = project.accent === "UK" ? "UK" : "US";
-  const indexedCards: IndexedCard[] = project.cards.map((card, index) => ({
-    data: mapCardRecordToCanvasData(card),
+  const indexedCards: IndexedCard[] = cards.map((card, index) => ({
+    data: card,
     index,
   }));
 
@@ -104,7 +83,7 @@ export default async function RenderPdfProjectPage({
   });
 
   return (
-    <div id="pdf-sheets-root" className="bg-white">
+    <div id="pdf-sheets-root" data-export-snapshot={snapshot.renderKey(isDuplex ? "pdf-duplex" : "pdf-single")} className="bg-white">
       {renderSheets.map((sheet, sheetIdx) => (
         <section
           key={sheet.key}

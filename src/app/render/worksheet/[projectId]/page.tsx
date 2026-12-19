@@ -1,13 +1,8 @@
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/db/prisma";
 import { AcornIcon } from "@/components/cards/AcornEmblem";
 import { PhonicsWord } from "@/components/cards/PhonicsWord";
-import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
-import { getProjectDesignConfig } from "@/lib/ai/settings";
-import {
-  getCardPalette,
-  parseDesignFromSearchParams,
-} from "@/lib/theme/cardTemplates";
+import { readRenderSnapshot } from "@/lib/export/renderSnapshot";
+import { getCardPalette } from "@/lib/theme/cardTemplates";
 
 export const dynamic = "force-dynamic";
 
@@ -35,30 +30,11 @@ export default async function RenderWorksheetPage({
   const { projectId } = await params;
   const query = await searchParams;
 
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    include: {
-      cards: {
-        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: {
-          images: { orderBy: { createdAt: "desc" } },
-        },
-      },
-    },
-  });
-
-  if (!project) {
-    notFound();
-  }
-
-  const savedDesign = await getProjectDesignConfig(
-    project.id,
-    project.cardTemplate
-  );
-  const effectiveDesign = parseDesignFromSearchParams(query, savedDesign);
+  const snapshot = await readRenderSnapshot(projectId, query);
+  if (!snapshot) notFound();
+  const { project, cards: mappedCards, design: effectiveDesign } = snapshot;
   const palette = getCardPalette(effectiveDesign.palette);
   const accent = project.accent === "UK" ? "UK" : "US";
-  const mappedCards = project.cards.map(mapCardRecordToCanvasData);
 
   // 6 tracing rows per A4 sheet
   const tracingPages: Array<typeof mappedCards> = [];
@@ -71,7 +47,7 @@ export default async function RenderWorksheetPage({
   const shuffledWords = deterministicShuffle(matchItems);
 
   return (
-    <div id="worksheet-root" className="bg-white text-[#3A2F28]">
+    <div id="worksheet-root" data-export-snapshot={snapshot.renderKey("worksheet")} className="bg-white text-[#3A2F28]">
       {/* PART 1: TRACING SHEETS */}
       {tracingPages.map((pageCards, pageIdx) => (
         <section

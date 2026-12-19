@@ -5,6 +5,10 @@ import { prisma, ensureDefaultStylePreset } from "@/lib/db/prisma";
 import { saveProjectDesignConfig } from "@/lib/ai/settings";
 import { computeTtsCacheKey, saveAudioAssetFile } from "@/lib/ai/tts";
 import { DATA_DIR, EXPORTS_DATA_DIR, PROJECTS_DATA_DIR, ensureDir } from "@/lib/paths";
+import { readRenderSnapshot } from "@/lib/export/renderSnapshot";
+import { POST } from "@/app/api/projects/[id]/export/route";
+
+const beforeRender = vi.fn<() => Promise<void>>();
 
 // Rendering is stubbed here; this suite verifies the real DB + disk cache
 // boundary. Browser/print layout is checked separately in the smoke test.
@@ -13,18 +17,33 @@ vi.mock("@/lib/export/browserPool", () => ({
   getSharedBrowser: async () => ({
     newContext: async () => ({
       close: async () => {},
-      newPage: async () => ({
-        addStyleTag: async () => {},
-        waitForFunction: async () => {},
-        evaluate: async () => {},
-        goto: async () => {},
-        locator: () => ({ screenshot: async ({ path: output }: { path: string }) => {
-          fs.writeFileSync(output, "stub-render-for-cache-test");
-        } }),
-        pdf: async ({ path: output }: { path: string }) => {
-          fs.writeFileSync(output, "stub-pdf-for-cache-test");
-        },
-      }),
+      newPage: async () => {
+        let marker: string | undefined;
+        return {
+          addStyleTag: async () => {},
+          waitForFunction: async () => {},
+          evaluate: async () => marker,
+          goto: async (href: string) => {
+            await beforeRender();
+            const url = new URL(href);
+            const [, , route, projectId] = url.pathname.split("/");
+            const query = Object.fromEntries(url.searchParams);
+            const snapshot = await readRenderSnapshot(projectId, query);
+            if (route === "pdf") {
+              marker = snapshot?.renderKey(query.mode === "duplex" ? "pdf-duplex" : "pdf-single");
+            } else if (route === "xhs-batch" || route === "cover" || route === "worksheet") {
+              marker = snapshot?.renderKey(route);
+            }
+            return { ok: () => !!snapshot };
+          },
+          locator: () => ({ screenshot: async ({ path: output }: { path: string }) => {
+            fs.writeFileSync(output, "stub-render-for-cache-test");
+          } }),
+          pdf: async ({ path: output }: { path: string }) => {
+            fs.writeFileSync(output, "stub-pdf-for-cache-test");
+          },
+        };
+      },
     }),
   }),
 }));
@@ -68,6 +87,58 @@ describe("export content cache", () => {
     await prisma.project.update({ where: { id: project.id }, data: { title: "Yellow pears" } });
     return { project, render, first, original, bytes };
   }
+
+  it.each([
+    ["xhs_png", "single"], ["cover_png", "single"], ["worksheet_pdf", "single"],
+    ["a4_pdf", "single"], ["a4_pdf", "duplex"],
+  ])("rejects a reorder before %s (%s) rendering without caching the wrong files", async (format, pdfMode) => {
+    const style = await ensureDefaultStylePreset();
+    const project = await prisma.project.create({
+      data: {
+        title: "Reordered fruit", topic: "Fruit", slug: `cache-test-${format}-${pdfMode}-${Date.now()}`,
+        stylePresetId: style.id,
+        cards: { create: [{ word: "apple", orderIndex: 0 }, { word: "pear", orderIndex: 1 }] },
+      },
+      include: { cards: { orderBy: { orderIndex: "asc" } } },
+    });
+    fixtures.push(project);
+    const moveApple = (orderIndex: number) => prisma.cardItem.update({
+      where: { id: project.cards[0].id }, data: { orderIndex },
+    });
+    const render = () => POST(new Request(`http://cache-test.invalid/api/projects/${project.id}/export`, {
+      method: "POST",
+      body: JSON.stringify({ format, pdfMode, design: { palette: "sky-cloud", showIpa: false } }),
+    }), { params: Promise.resolve({ id: project.id }) });
+    beforeRender.mockImplementationOnce(async () => { await moveApple(2); });
+    const conflict = await render();
+    expect(conflict.status).toBe(409);
+    expect((await conflict.json()).error).toContain("重新导出");
+    const jobs = await prisma.exportJob.findMany({ where: { projectId: project.id } });
+    expect(jobs).toMatchObject([{ status: "failed", outputPath: null }]);
+    expect(fs.readdirSync(path.join(EXPORTS_DATA_DIR, project.slug))).toEqual([]);
+
+    await moveApple(0);
+    const retry = (await (await render()).json()).result;
+    expect(retry.cached).toBe(false);
+    if (format === "xhs_png") expect(retry.files[0].name).toBe("01-apple.png");
+    const cached = (await (await render()).json()).result;
+    expect(cached).toMatchObject({ cached: true, files: retry.files });
+  });
+
+  it("does not mix cached bundle pages with a newly rendered project version", async () => {
+    const { project, render, first, original, bytes } = await bundleFixture();
+    await prisma.project.update({ where: { id: project.id }, data: { title: "Green pears" } });
+    const worksheet = await exportProjectWorksheetPdf({ projectId: project.id, baseUrl: "http://cache-test.invalid" });
+    expect(worksheet.cached).toBe(true);
+    fs.writeFileSync(path.join(DATA_DIR, worksheet.files[0].relativePath), "");
+    beforeRender.mockImplementationOnce(async () => {
+      await prisma.project.update({ where: { id: project.id }, data: { title: "Edited while printing" } });
+    });
+    await expect(render()).rejects.toThrow("重新导出");
+    expect(fs.readdirSync(first.outputDir)).toEqual([first.files[0].name]);
+    expect(fs.readFileSync(original).equals(bytes)).toBe(true);
+    expect(await prisma.exportJob.count({ where: { projectId: project.id, format: "bundle_zip" } })).toBe(1);
+  });
 
   it("keeps both ZIP downloads immutable when different versions finish in the same millisecond", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -218,6 +289,16 @@ describe("export content cache", () => {
       const changed = await render(params);
       expect(changed.cached).toBe(false);
       expect(changed.outputDir).not.toBe(first.outputDir);
+
+      if (kind === "worksheet") {
+        await prisma.cardItem.update({
+          where: { id: project.cards[0].id },
+          data: { phonicsJson: JSON.stringify([{ text: "acorn", chunks: [{ letters: "acorn", type: "vowel" }] }]) },
+        });
+        const phonics = await render(params);
+        expect(phonics.cached).toBe(false);
+        expect(phonics.outputDir).not.toBe(changed.outputDir);
+      }
     }
   );
 });

@@ -12,10 +12,10 @@ import {
 } from "@/lib/export/browserPool";
 import { buildZipBuffer, type ZipEntryInput } from "@/lib/export/zipBuilder";
 import { generateXhsCopywriting } from "@/lib/export/copywriter";
-import { getProjectDesignConfig } from "@/lib/ai/settings";
-import { designConfigToQueryString, parseDesignFromSearchParams } from "@/lib/theme/cardTemplates";
+import { readRenderSnapshot, type RenderTarget } from "@/lib/export/renderSnapshot";
 
 export { launchHeadlessBrowser };
+export { computeExportFingerprint } from "@/lib/export/renderSnapshot";
 
 export async function waitForPageReady(page: Page): Promise<void> {
   // Hide Next.js DevTools floating "N" badge/portals when exporting from `next dev`
@@ -58,12 +58,10 @@ export function sanitizeFilename(input: string): string {
   );
 }
 
-export function computeExportFingerprint(payload: unknown): string {
-  return crypto
-    .createHash("sha256")
-    .update(JSON.stringify(payload))
-    .digest("hex")
-    .slice(0, 16);
+export class ExportConflictError extends Error {
+  constructor() {
+    super("导出期间项目内容已更改，请刷新核对后重新导出");
+  }
 }
 
 export interface ExportedFileInfo {
@@ -114,77 +112,65 @@ function writeCachedManifest(cacheDir: string, files: ExportedFileInfo[]): void 
   );
 }
 
-async function getEffectiveDesignQuery(
-  project: { id: string; cardTemplate: string },
-  params: { template?: string; designQuery?: string }
-): Promise<string> {
-  const saved = await getProjectDesignConfig(project.id, project.cardTemplate);
-  const query = new URLSearchParams(params.designQuery);
-  if (params.template && !query.has("template")) query.set("template", params.template);
-  return designConfigToQueryString(parseDesignFromSearchParams(Object.fromEntries(query), saved));
-}
-
-export async function exportProjectXhsPngs(params: {
+interface ExportParams {
   projectId: string;
   baseUrl: string;
   template?: string;
+  design?: Record<string, unknown>;
   designQuery?: string;
   force?: boolean;
-}): Promise<ExportResult> {
+}
+
+async function prepareExport(params: ExportParams, includeAudio = false) {
   const startedAt = performance.now();
-  const project = await prisma.project.findUnique({
-    where: { id: params.projectId },
-    include: {
-      cards: {
-        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: { images: { select: { id: true, filePath: true }, orderBy: { createdAt: "desc" } } },
-      },
-    },
-  });
+  const snapshot = await readRenderSnapshot(
+    params.projectId,
+    Object.fromEntries(new URLSearchParams(params.designQuery)),
+    { template: params.template, design: params.design, includeAudio }
+  );
+  if (!snapshot) throw new Error("项目不存在");
+  if (!snapshot.cards.length) throw new Error("该项目还没有词卡，请先生成或添加词条");
+  return {
+    ...snapshot,
+    baseUrl: params.baseUrl.replace(/\/+$/, ""),
+    force: params.force,
+    startedAt,
+  };
+}
 
-  if (!project) {
-    throw new Error("项目不存在");
+type ExportSource = Awaited<ReturnType<typeof prepareExport>>;
+
+async function loadRenderPage(page: Page, source: ExportSource, target: RenderTarget) {
+  const query = new URLSearchParams(source.designQuery);
+  let route: string = target;
+  if (target === "pdf-single" || target === "pdf-duplex") {
+    route = "pdf";
+    query.set("mode", target === "pdf-single" ? "single" : "duplex");
   }
-  if (project.cards.length === 0) {
-    throw new Error("该项目还没有词卡，请先生成或添加词条");
-  }
+  const url = `${source.baseUrl}/render/${route}/${source.project.id}?${query}`;
+  const response = await page.goto(url, { waitUntil: "load", timeout: 60000 });
+  if (!response?.ok()) throw new Error("无法打开导出页面，请检查项目后重试");
+  await waitForPageReady(page);
+  const actual = await page.evaluate(() =>
+    document.querySelector("[data-export-snapshot]")?.getAttribute("data-export-snapshot")
+  );
+  if (actual !== source.renderKey(target)) throw new ExportConflictError();
+}
 
-  const effectiveTemplate = params.template || project.cardTemplate;
-  const effectiveDesignQuery = await getEffectiveDesignQuery(project, params);
-  const fingerprint = computeExportFingerprint({
-    v: 3,
-    format: "xhs_png",
-    topic: project.topic,
-    accent: project.accent,
-    learningProfile: project.learningProfile,
-    watermarkText: project.watermarkText,
-    template: effectiveTemplate,
-    designQuery: effectiveDesignQuery,
-    cards: project.cards.map((c) => ({
-      id: c.id,
-      word: c.word,
-      phoneticUS: c.phoneticUS,
-      phoneticUK: c.phoneticUK,
-      ipaVerified: c.ipaVerified,
-      phonicsJson: c.phonicsJson,
-      meaningZh: c.meaningZh,
-      partOfSpeech: c.partOfSpeech,
-      exampleEn: c.exampleEn,
-      exampleZh: c.exampleZh,
-      activeImageId: c.activeImageId,
-      topImage: c.images[0]?.filePath ?? "",
-    })),
-  });
+export async function exportProjectXhsPngs(params: ExportParams): Promise<ExportResult> {
+  return renderXhsPngs(await prepareExport(params));
+}
 
-  const exportRoot = getProjectExportsDir(project.slug);
-  const xhsDir = path.join(exportRoot, `xhs-${fingerprint}`);
+async function renderXhsPngs(source: ExportSource): Promise<ExportResult> {
+  const { project, startedAt } = source;
+  const xhsDir = path.join(getProjectExportsDir(project.slug), source.renderKey("xhs-batch"));
   const relativeDir = path
     .relative(DATA_DIR, xhsDir)
     .split(path.sep)
     .join("/");
 
   // Reuse rendered files only when their content and resolved design match.
-  if (!params.force) {
+  if (!source.force) {
     const cachedFiles = tryReadCachedManifest(xhsDir);
     if (cachedFiles) {
       const job = await prisma.exportJob.create({
@@ -214,8 +200,6 @@ export async function exportProjectXhsPngs(params: {
     },
   });
 
-  ensureDir(xhsDir);
-
   let context = null;
   try {
     const browser = await getSharedBrowser();
@@ -225,16 +209,8 @@ export async function exportProjectXhsPngs(params: {
     });
     const page = await context.newPage();
 
-    // Single-navigation batch rendering: loads SSR data, fonts & CSS ONCE for all cards
-    const qs = new URLSearchParams();
-    qs.set("template", effectiveTemplate);
-    if (effectiveDesignQuery) {
-      const extra = new URLSearchParams(effectiveDesignQuery);
-      extra.forEach((v, k) => qs.set(k, v));
-    }
-    const batchUrl = `${params.baseUrl.replace(/\/+$/, "")}/render/xhs-batch/${project.id}?${qs.toString()}`;
-    await page.goto(batchUrl, { waitUntil: "load", timeout: 60000 });
-    await waitForPageReady(page);
+    await loadRenderPage(page, source, "xhs-batch");
+    ensureDir(xhsDir);
 
     const files: ExportedFileInfo[] = [];
 
@@ -294,66 +270,18 @@ export async function exportProjectXhsPngs(params: {
   }
 }
 
-export async function exportProjectA4Pdf(params: {
-  projectId: string;
-  baseUrl: string;
-  mode?: "single" | "duplex";
-  template?: string;
-  designQuery?: string;
-  force?: boolean;
-}): Promise<ExportResult> {
-  const startedAt = performance.now();
-  const mode = params.mode ?? "single";
-  const project = await prisma.project.findUnique({
-    where: { id: params.projectId },
-    include: {
-      cards: {
-        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: { images: { select: { id: true, filePath: true }, orderBy: { createdAt: "desc" } } },
-      },
-    },
-  });
+export async function exportProjectA4Pdf(
+  params: ExportParams & { mode?: "single" | "duplex" }
+): Promise<ExportResult> {
+  return renderA4Pdf(await prepareExport(params), params.mode ?? "single");
+}
 
-  if (!project) {
-    throw new Error("项目不存在");
-  }
-  if (project.cards.length === 0) {
-    throw new Error("该项目还没有词卡，请先生成或添加词条");
-  }
+async function renderA4Pdf(source: ExportSource, mode: "single" | "duplex"): Promise<ExportResult> {
+  const { project, startedAt } = source;
+  const target = `pdf-${mode}` as const;
+  const pdfDir = path.join(getProjectExportsDir(project.slug), source.renderKey(target));
 
-  const effectiveTemplate = params.template || project.cardTemplate;
-  const effectiveDesignQuery = await getEffectiveDesignQuery(project, params);
-  const fingerprint = computeExportFingerprint({
-    v: 3,
-    format: "a4_pdf",
-    mode,
-    title: project.title,
-    topic: project.topic,
-    accent: project.accent,
-    learningProfile: project.learningProfile,
-    watermarkText: project.watermarkText,
-    template: effectiveTemplate,
-    designQuery: effectiveDesignQuery,
-    cards: project.cards.map((c) => ({
-      id: c.id,
-      word: c.word,
-      phoneticUS: c.phoneticUS,
-      phoneticUK: c.phoneticUK,
-      ipaVerified: c.ipaVerified,
-      phonicsJson: c.phonicsJson,
-      meaningZh: c.meaningZh,
-      partOfSpeech: c.partOfSpeech,
-      exampleEn: c.exampleEn,
-      exampleZh: c.exampleZh,
-      activeImageId: c.activeImageId,
-      topImage: c.images[0]?.filePath ?? "",
-    })),
-  });
-
-  const exportRoot = getProjectExportsDir(project.slug);
-  const pdfDir = path.join(exportRoot, `pdf-${mode}-${fingerprint}`);
-
-  if (!params.force) {
+  if (!source.force) {
     const cachedFiles = tryReadCachedManifest(pdfDir);
     if (cachedFiles) {
       const job = await prisma.exportJob.create({
@@ -383,8 +311,6 @@ export async function exportProjectA4Pdf(params: {
     },
   });
 
-  ensureDir(pdfDir);
-
   let context = null;
   try {
     const browser = await getSharedBrowser();
@@ -394,16 +320,8 @@ export async function exportProjectA4Pdf(params: {
     });
     const page = await context.newPage();
 
-    const qs = new URLSearchParams();
-    qs.set("mode", mode);
-    qs.set("template", effectiveTemplate);
-    if (effectiveDesignQuery) {
-      const extra = new URLSearchParams(effectiveDesignQuery);
-      extra.forEach((v, k) => qs.set(k, v));
-    }
-    const url = `${params.baseUrl.replace(/\/+$/, "")}/render/pdf/${project.id}?${qs.toString()}`;
-    await page.goto(url, { waitUntil: "load", timeout: 60000 });
-    await waitForPageReady(page);
+    await loadRenderPage(page, source, target);
+    ensureDir(pdfDir);
 
     const fileName = `${project.slug}-a4-${mode}.pdf`;
     const fullPath = path.join(pdfDir, fileName);
@@ -464,54 +382,16 @@ export async function exportProjectA4Pdf(params: {
   }
 }
 
-export async function exportProjectCoverAndTail(params: {
-  projectId: string;
-  baseUrl: string;
-  designQuery?: string;
-  force?: boolean;
-}): Promise<ExportResult> {
-  const startedAt = performance.now();
-  const project = await prisma.project.findUnique({
-    where: { id: params.projectId },
-    include: {
-      cards: {
-        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: { images: { select: { id: true, filePath: true }, orderBy: { createdAt: "desc" } } },
-      },
-    },
-  });
+export async function exportProjectCoverAndTail(params: ExportParams): Promise<ExportResult> {
+  return renderCoverAndTail(await prepareExport(params));
+}
 
-  if (!project) {
-    throw new Error("项目不存在");
-  }
-  if (project.cards.length === 0) {
-    throw new Error("该项目还没有词卡");
-  }
-
-  const effectiveDesignQuery = await getEffectiveDesignQuery(project, params);
-  const fingerprint = computeExportFingerprint({
-    v: 4,
-    format: "cover_png",
-    title: project.title,
-    topic: project.topic,
-    accent: project.accent,
-    learningProfile: project.learningProfile,
-    watermarkText: project.watermarkText,
-    designQuery: effectiveDesignQuery,
-    cards: project.cards.map((c) => ({
-      id: c.id,
-      word: c.word,
-      meaningZh: c.meaningZh,
-      activeImageId: c.activeImageId,
-      topImage: c.images[0]?.filePath ?? "",
-    })),
-  });
-
-  const exportRoot = getProjectExportsDir(project.slug);
-  const coverDir = path.join(exportRoot, `cover-${fingerprint}`);
+async function renderCoverAndTail(source: ExportSource): Promise<ExportResult> {
+  const { project, startedAt } = source;
+  const coverDir = path.join(getProjectExportsDir(project.slug), source.renderKey("cover"));
   const relativeDir = path.relative(DATA_DIR, coverDir).split(path.sep).join("/");
 
-  if (!params.force) {
+  if (!source.force) {
     const cachedFiles = tryReadCachedManifest(coverDir);
     if (cachedFiles) {
       const job = await prisma.exportJob.create({
@@ -541,8 +421,6 @@ export async function exportProjectCoverAndTail(params: {
     },
   });
 
-  ensureDir(coverDir);
-
   let context = null;
   try {
     const browser = await getSharedBrowser();
@@ -552,10 +430,8 @@ export async function exportProjectCoverAndTail(params: {
     });
     const page = await context.newPage();
 
-    const querySuffix = effectiveDesignQuery ? `?${effectiveDesignQuery}` : "";
-    const url = `${params.baseUrl.replace(/\/+$/, "")}/render/cover/${project.id}${querySuffix}`;
-    await page.goto(url, { waitUntil: "load", timeout: 60000 });
-    await waitForPageReady(page);
+    await loadRenderPage(page, source, "cover");
+    ensureDir(coverDir);
 
     const targets = [
       { selector: "#cover-card-root", fileName: `00-cover-${project.slug}.png` },
@@ -613,57 +489,15 @@ export async function exportProjectCoverAndTail(params: {
   }
 }
 
-export async function exportProjectWorksheetPdf(params: {
-  projectId: string;
-  baseUrl: string;
-  designQuery?: string;
-  force?: boolean;
-}): Promise<ExportResult> {
-  const startedAt = performance.now();
-  const project = await prisma.project.findUnique({
-    where: { id: params.projectId },
-    include: {
-      cards: {
-        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: { images: { select: { id: true, filePath: true }, orderBy: { createdAt: "desc" } } },
-      },
-    },
-  });
+export async function exportProjectWorksheetPdf(params: ExportParams): Promise<ExportResult> {
+  return renderWorksheetPdf(await prepareExport(params));
+}
 
-  if (!project) {
-    throw new Error("项目不存在");
-  }
-  if (project.cards.length === 0) {
-    throw new Error("该项目还没有词卡");
-  }
+async function renderWorksheetPdf(source: ExportSource): Promise<ExportResult> {
+  const { project, startedAt } = source;
+  const wsDir = path.join(getProjectExportsDir(project.slug), source.renderKey("worksheet"));
 
-  const effectiveDesignQuery = await getEffectiveDesignQuery(project, params);
-  const fingerprint = computeExportFingerprint({
-    v: 3,
-    format: "worksheet_pdf",
-    title: project.title,
-    topic: project.topic,
-    accent: project.accent,
-    learningProfile: project.learningProfile,
-    watermarkText: project.watermarkText,
-    designQuery: effectiveDesignQuery,
-    cards: project.cards.map((c) => ({
-      id: c.id,
-      word: c.word,
-      phoneticUS: c.phoneticUS,
-      phoneticUK: c.phoneticUK,
-      ipaVerified: c.ipaVerified,
-      meaningZh: c.meaningZh,
-      exampleEn: c.exampleEn,
-      activeImageId: c.activeImageId,
-      topImage: c.images[0]?.filePath ?? "",
-    })),
-  });
-
-  const exportRoot = getProjectExportsDir(project.slug);
-  const wsDir = path.join(exportRoot, `worksheet-${fingerprint}`);
-
-  if (!params.force) {
+  if (!source.force) {
     const cachedFiles = tryReadCachedManifest(wsDir);
     if (cachedFiles) {
       const job = await prisma.exportJob.create({
@@ -693,8 +527,6 @@ export async function exportProjectWorksheetPdf(params: {
     },
   });
 
-  ensureDir(wsDir);
-
   let context = null;
   try {
     const browser = await getSharedBrowser();
@@ -704,10 +536,8 @@ export async function exportProjectWorksheetPdf(params: {
     });
     const page = await context.newPage();
 
-    const querySuffix = effectiveDesignQuery ? `?${effectiveDesignQuery}` : "";
-    const url = `${params.baseUrl.replace(/\/+$/, "")}/render/worksheet/${project.id}${querySuffix}`;
-    await page.goto(url, { waitUntil: "load", timeout: 60000 });
-    await waitForPageReady(page);
+    await loadRenderPage(page, source, "worksheet");
+    ensureDir(wsDir);
 
     const fileName = `${project.slug}-a4-tracing-worksheet.pdf`;
     const fullPath = path.join(wsDir, fileName);
@@ -768,62 +598,16 @@ export async function exportProjectWorksheetPdf(params: {
   }
 }
 
-export async function exportProjectFullBundleZip(params: {
-  projectId: string;
-  baseUrl: string;
-  template?: string;
-  designQuery?: string;
-}): Promise<ExportResult> {
-  const startedAt = performance.now();
-  const project = await prisma.project.findUnique({
-    where: { id: params.projectId },
-    include: {
-      cards: {
-        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: { audios: true },
-      },
-    },
-  });
-
-  if (!project) {
-    throw new Error("项目不存在");
-  }
-  if (project.cards.length === 0) {
-    throw new Error("该项目还没有词卡");
-  }
-
+export async function exportProjectFullBundleZip(params: ExportParams): Promise<ExportResult> {
+  const source = await prepareExport(params, true);
+  const { project, startedAt } = source;
   const [coverRes, xhsRes, pdfSingleRes, pdfDuplexRes, worksheetRes] =
     await Promise.all([
-      exportProjectCoverAndTail({
-        projectId: project.id,
-        baseUrl: params.baseUrl,
-        designQuery: params.designQuery,
-      }),
-      exportProjectXhsPngs({
-        projectId: project.id,
-        baseUrl: params.baseUrl,
-        template: params.template,
-        designQuery: params.designQuery,
-      }),
-      exportProjectA4Pdf({
-        projectId: project.id,
-        baseUrl: params.baseUrl,
-        mode: "single",
-        template: params.template,
-        designQuery: params.designQuery,
-      }),
-      exportProjectA4Pdf({
-        projectId: project.id,
-        baseUrl: params.baseUrl,
-        mode: "duplex",
-        template: params.template,
-        designQuery: params.designQuery,
-      }),
-      exportProjectWorksheetPdf({
-        projectId: project.id,
-        baseUrl: params.baseUrl,
-        designQuery: params.designQuery,
-      }),
+      renderCoverAndTail(source),
+      renderXhsPngs(source),
+      renderA4Pdf(source, "single"),
+      renderA4Pdf(source, "duplex"),
+      renderWorksheetPdf(source),
     ]);
 
   const diskTasks: Array<{ zipName: string; absPath: string }> = [

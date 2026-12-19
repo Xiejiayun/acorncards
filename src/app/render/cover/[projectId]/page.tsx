@@ -1,12 +1,9 @@
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/db/prisma";
 import {
   CoverCardCanvas,
   TailCardCanvas,
 } from "@/components/cards/CoverCardCanvas";
-import { mapCardRecordToCanvasData } from "@/lib/export/cardMapper";
-import { getProjectDesignConfig } from "@/lib/ai/settings";
-import { parseDesignFromSearchParams } from "@/lib/theme/cardTemplates";
+import { readRenderSnapshot } from "@/lib/export/renderSnapshot";
 import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 
 export const dynamic = "force-dynamic";
@@ -21,32 +18,13 @@ export default async function RenderCoverPage({
   const { projectId } = await params;
   const query = await searchParams;
 
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
-    include: {
-      cards: {
-        orderBy: [{ orderIndex: "asc" }, { createdAt: "asc" }],
-        include: {
-          images: { orderBy: { createdAt: "desc" } },
-        },
-      },
-    },
-  });
-
-  if (!project) {
-    notFound();
-  }
-
-  const savedDesign = await getProjectDesignConfig(
-    project.id,
-    project.cardTemplate
-  );
-  const effectiveDesign = parseDesignFromSearchParams(query, savedDesign);
+  const snapshot = await readRenderSnapshot(projectId, query);
+  if (!snapshot) notFound();
+  const { project, cards: mappedCards, design: effectiveDesign } = snapshot;
   const accent = project.accent === "UK" ? "UK" : "US";
-  const mappedCards = project.cards.map(mapCardRecordToCanvasData);
 
   return (
-    <div id="cover-batch-root" className="flex flex-col items-start gap-0 bg-white">
+    <div id="cover-batch-root" data-export-snapshot={snapshot.renderKey("cover")} className="flex flex-col items-start gap-0 bg-white">
       <div
         id="cover-card-root"
         style={{ width: "621px", height: "828px", overflow: "hidden" }}
