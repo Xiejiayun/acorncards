@@ -47,6 +47,21 @@ function checkBundle(zip: Buffer) {
   assert.ok(names.some((name) => name.endsWith(".txt") && files.get(name)?.includes(meaning)));
 }
 
+async function confirmReplacement(page: Page, projectId: string, count: number) {
+  await page.getByRole("button", { name: "粘贴自定义词表" }).click();
+  const words = page.getByLabel(/输入英文单词/);
+  await words.fill("water");
+  const replace = page.getByRole("checkbox", { name: "覆盖当前已有词表" });
+  await replace.check();
+  page.once("dialog", (dialog) => dialog.type() === "confirm" && dialog.message().startsWith(`覆盖现有的 ${count} 张词卡`)
+    ? dialog.accept() : dialog.dismiss());
+  const [response] = await Promise.all([
+    page.waitForResponse(`**/api/projects/${projectId}/generate-vocab`),
+    page.getByRole("button", { name: "生成词表并自动校验音标" }).click(),
+  ]);
+  return { response, words, replace };
+}
+
 async function saveReorderedDraft(page: Page, projectId: string) {
   const other = await page.context().newPage();
   const errors: string[] = [];
@@ -85,15 +100,22 @@ async function saveReorderedDraft(page: Page, projectId: string) {
     assert.equal(conflict.status(), 409, "Stale edits must not overwrite the saved meaning");
     await other.getByRole("alert").filter({ hasText: /复制.*刷新/ }).waitFor();
     assert.equal(await draft.inputValue(), unsaved);
+
+    const { response: replacement, words, replace } = await confirmReplacement(other, projectId, 2);
+    assert.equal(replacement.status(), 409, "A stale tab must not replace the whole deck either");
+    await other.getByRole("alert").filter({ hasText: /未覆盖任何词卡/ }).waitFor();
+    assert.equal(await replace.isChecked(), false);
+    assert.equal(await words.inputValue(), "water");
+    assert.equal(await draft.inputValue(), unsaved);
     const saved = await page.request.get(`/api/projects/${projectId}`);
     assert.equal(saved.status(), 200);
     const [first] = (await saved.json()).project.cards;
     assert.deepEqual([first.word, first.meaningZh, first.partOfSpeech], ["pear", meaning, partOfSpeech]);
-    assert.deepEqual(errors, [`409 ${conflict.url()}`]);
+    assert.deepEqual(errors, [`409 ${conflict.url()}`, `409 ${replacement.url()}`]);
   } finally {
     await other.close();
   }
-  console.log("Passed: a second tab kept its conflicting draft without replacing the saved meaning.");
+  console.log("Passed: a second tab kept its draft without overwriting the saved meaning or replacing the deck.");
 }
 
 async function createDeck(page: Page) {
@@ -309,7 +331,17 @@ async function checkRenderPages(page: Page) {
   } finally {
     await network.detach();
   }
+  await page.goto(`/projects/${project.id}`, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: /词表与拼读/ }).click();
+  await page.getByLabel("中文释义").first().fill("确认放弃的本地草稿");
+  const { response, words, replace } = await confirmReplacement(page, project.id, cards.length);
+  assert.equal(response.status(), 200);
+  await page.getByRole("group", { name: "词卡 water（第 1 张）" }).waitFor();
+  assert.equal(await page.getByLabel("英文单词", { exact: true }).count(), 1);
+  assert.equal(await replace.isChecked(), false);
+  assert.equal(await words.inputValue(), "");
   assert.equal((await page.request.delete(endpoint)).status(), 200);
+  console.log("Passed: confirming the current deck replaced it once and returned to append mode.");
 }
 
 async function exercise(baseURL: string) {

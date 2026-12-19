@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
@@ -10,6 +11,7 @@ import {
   OfflineVocabError,
 } from "@/lib/ai/llm";
 import { verifyVocabEntry } from "@/lib/dict/ipaLookup";
+import { SavedDeckSchema } from "@/lib/vocab/cardContent";
 import { getLearningProfile } from "@/lib/vocab/learningProfiles";
 
 const GenerateVocabSchema = z.object({
@@ -18,12 +20,13 @@ const GenerateVocabSchema = z.object({
   customWordsText: z.string().optional(),
   replaceExisting: z.boolean().default(false),
   expectedCardIds: z.array(z.string().min(1)).optional(),
+  expectedCards: SavedDeckSchema.optional(),
   useOfflineFallback: z.boolean().default(false),
 });
 
 function deckConflict() {
   return NextResponse.json(
-    { error: "词表已发生变化，未覆盖任何词卡。请刷新页面并核对后再试。" },
+    { error: "词表已发生变化，未覆盖任何词卡。请先复制需要保留的草稿，再刷新核对。" },
     { status: 409 }
   );
 }
@@ -67,14 +70,17 @@ export async function POST(
       );
     }
 
-    const versionQuery = {
+    const deckQuery = {
       where: { projectId: id },
-      select: { id: true, updatedAt: true },
-      orderBy: { id: "asc" },
-    } as const;
+      orderBy: [{ orderIndex: "asc" as const }, { createdAt: "asc" as const }],
+    };
     const original = parsed.data.replaceExisting
-      ? await prisma.cardItem.findMany(versionQuery)
+      ? await prisma.cardItem.findMany(deckQuery)
       : null;
+    if (original && parsed.data.expectedCards &&
+        !isDeepStrictEqual(SavedDeckSchema.parse(original), parsed.data.expectedCards)) {
+      return deckConflict();
+    }
     const confirmed = parsed.data.expectedCardIds;
     if (original && confirmed) {
       const ids = new Set(confirmed);
@@ -117,7 +123,10 @@ export async function POST(
     const createdCards = await prisma.$transaction(async (transaction) => {
       let baseOrder = 0;
       if (original) {
-        const current = await transaction.cardItem.findMany(versionQuery);
+        const current = await transaction.cardItem.findMany({
+          ...deckQuery,
+          select: { id: true, updatedAt: true },
+        });
         if (current.length !== original.length || current.some((card, index) =>
           card.id !== original[index].id || card.updatedAt.getTime() !== original[index].updatedAt.getTime()
         )) return null;
