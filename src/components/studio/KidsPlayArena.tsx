@@ -146,6 +146,7 @@ export function KidsPlayArena({
     [cards, quizRound]
   );
   const canQuiz = quizOptions.length > 1;
+  const textOnlyQuiz = quizOptions.every((option) => !option.imageUrl);
 
   useEffect(() => {
     if (mode !== "quiz" || !quizTarget || quizFinished || feedback === "wrong") return;
@@ -206,16 +207,16 @@ export function KidsPlayArena({
   return (
     <div className="space-y-6">
       {/* Top Play Bar */}
-      <div className="studio-surface flex flex-wrap items-center justify-between gap-3 rounded-3xl px-5 py-4">
-        <div className="flex items-center gap-3">
+      <div className="studio-surface flex flex-wrap items-center justify-between gap-3 rounded-3xl p-3 sm:px-5 sm:py-4">
+        <div className="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
           <Link
             href={`/projects/${projectId}`}
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3.5 py-1.5 text-xs font-semibold text-ink-brown transition-colors hover:border-forest-green/40 hover:text-forest-green"
+            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap text-ink-brown transition-colors hover:border-forest-green/40 hover:text-forest-green"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             返回编辑
           </Link>
-          <div>
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <h1 className="text-base font-bold text-ink-brown sm:text-lg">
               {title} · 学习空间
             </h1>
@@ -225,16 +226,16 @@ export function KidsPlayArena({
           </div>
         </div>
 
-        <div className="inline-flex flex-wrap gap-1 rounded-2xl border border-cream-border bg-cream-paper p-1" role="group" aria-label="学习模式">
+        <div className="grid w-full grid-cols-2 gap-1 rounded-2xl border border-cream-border bg-cream-paper p-1 sm:inline-flex sm:w-auto sm:flex-wrap" role="group" aria-label="学习模式">
           <button type="button" aria-pressed={mode === "review"} onClick={() => switchMode("review")}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all sm:text-sm ${mode === "review" ? "bg-forest-green text-white shadow-xs" : "text-ink-brown hover:bg-cream-card"}`}>
+            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all sm:px-4 sm:text-sm ${mode === "review" ? "bg-forest-green text-white shadow-xs" : "text-ink-brown hover:bg-cream-card"}`}>
             <BookOpen className="h-4 w-4" />专注复习
           </button>
           <button
             type="button"
             aria-pressed={mode === "flashcard"}
             onClick={() => switchMode("flashcard")}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
+            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition-all sm:px-4 sm:text-sm ${
               mode === "flashcard"
                 ? "bg-forest-green text-white shadow-xs"
                 : "text-ink-brown hover:bg-cream-card"
@@ -249,7 +250,7 @@ export function KidsPlayArena({
             disabled={!canQuiz}
             aria-describedby={canQuiz ? undefined : "quiz-requirement"}
             onClick={() => switchMode("quiz")}
-            className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm ${
+            className={`col-span-2 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm ${
               mode === "quiz"
                 ? "bg-coral-red text-white shadow-xs"
                 : "text-ink-brown hover:bg-cream-card"
@@ -402,12 +403,12 @@ export function KidsPlayArena({
             </span>{" "}
             颗小橡果 🌰！
           </p>
-          <div className="mt-4 flex justify-center gap-1 text-2xl">
+          <div className="mt-4 flex flex-wrap justify-center gap-1 text-2xl">
             {Array.from({ length: Math.min(8, acorns) }).map((_, i) => (
               <span key={i}>🌰</span>
             ))}
           </div>
-          <div className="mt-6 flex justify-center gap-3">
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
             <button
               type="button"
               onClick={restartQuiz}
@@ -428,15 +429,15 @@ export function KidsPlayArena({
       ) : (
         /* LISTEN & PICK QUIZ ARENA */
         <div className="mx-auto max-w-3xl space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-cream-border bg-cream-card p-5 shadow-xs">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-cream-border bg-cream-card p-3 shadow-xs sm:p-5">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
               <button
                 type="button"
                 onClick={() =>
                   quizTarget &&
                   speakEnglish(quizTarget.word, { accent, mode: "normal" })
                 }
-                className="inline-flex items-center gap-2 rounded-2xl bg-coral-red px-5 py-3 text-sm font-extrabold text-white shadow-sm transition-transform active:scale-95"
+                className="inline-flex min-h-11 grow items-center justify-center gap-1.5 rounded-2xl bg-coral-red px-2 py-2 text-sm font-extrabold text-white shadow-sm transition-transform active:scale-95 sm:px-5 sm:py-3"
               >
                 <Volume2 className="h-5 w-5" />
                 再听一遍题目
@@ -447,13 +448,13 @@ export function KidsPlayArena({
                   quizTarget &&
                   speakEnglish(quizTarget.word, { accent, mode: "slow" })
                 }
-                className="rounded-2xl border border-cream-border bg-cream-paper px-4 py-3 text-xs font-bold text-acorn-brown"
+                className="min-h-11 grow rounded-2xl border border-cream-border bg-cream-paper px-2 py-2 text-xs font-bold text-acorn-brown sm:px-4 sm:py-3"
               >
                 🐢 慢速提示
               </button>
             </div>
 
-            <div className="flex items-center gap-4 text-sm font-bold text-acorn-brown">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-acorn-brown sm:gap-4">
               <span>
                 进度：{quizRound + 1} / {cards.length}
               </span>
@@ -469,7 +470,7 @@ export function KidsPlayArena({
           </div>
 
           {feedback === "correct" && quizTarget && (
-            <div className="rounded-2xl bg-forest-green-soft px-5 py-3 text-center text-sm font-bold text-forest-green">
+            <div className="rounded-2xl bg-forest-green-soft px-5 py-3 text-center text-sm font-bold text-forest-green [overflow-wrap:anywhere]">
               🎉 答对啦！这就是 <span className="font-phonics text-lg">{quizTarget.word}</span>（{quizTarget.meaningZh}）！+1 颗小橡果 🌰
             </div>
           )}
@@ -479,7 +480,11 @@ export function KidsPlayArena({
             </div>
           )}
 
-          <div role="group" aria-label="听音选项" className="grid grid-cols-2 gap-4">
+          <div
+            role="group"
+            aria-label="听音选项"
+            className={`grid gap-2 sm:grid-cols-2 sm:gap-4 ${textOnlyQuiz ? "grid-cols-1" : "grid-cols-2"}`}
+          >
             {quizOptions.map((option) => {
               const isCorrectRevealed =
                 feedback === "correct" && option.id === quizTarget?.id;
@@ -491,7 +496,7 @@ export function KidsPlayArena({
                   key={option.id}
                   type="button"
                   onClick={() => handleQuizPick(option)}
-                  className={`group rounded-3xl border-3 p-3 transition-all active:scale-[0.98] ${
+                  className={`group min-w-0 rounded-3xl border-3 p-1.5 [overflow-wrap:anywhere] transition-all active:scale-[0.98] sm:p-3 ${
                     isCorrectRevealed
                       ? "border-forest-green bg-forest-green-soft shadow-md"
                       : isWrongPicked
@@ -499,17 +504,17 @@ export function KidsPlayArena({
                         : "border-cream-border bg-cream-card hover:-translate-y-0.5 hover:border-acorn-brown/60 hover:shadow-md"
                   }`}
                 >
-                  <div className="flex h-44 items-center justify-center rounded-2xl bg-[#FAF3E2] p-3">
+                  <div className={`flex items-center justify-center rounded-2xl bg-[#FAF3E2] p-2 sm:min-h-44 sm:p-3 ${textOnlyQuiz ? "min-h-12" : "min-h-32"}`}>
                     {option.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={option.imageUrl}
                         alt={option.word}
-                        className="max-h-full max-w-full object-contain transition-transform group-hover:scale-105"
+                        className="max-h-28 max-w-full object-contain transition-transform group-hover:scale-105 sm:max-h-38"
                         style={{ mixBlendMode: "multiply" }}
                       />
                     ) : (
-                      <span className="font-phonics text-2xl font-bold text-acorn-brown">
+                      <span className="min-w-0 font-phonics text-lg font-bold text-acorn-brown sm:text-2xl">
                         {option.word}
                       </span>
                     )}
