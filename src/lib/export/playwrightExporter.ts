@@ -881,24 +881,31 @@ export async function exportProjectFullBundleZip(params: {
   ensureDir(bundleDir);
 
   const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const zipFileName = `AcornCards-${project.slug}-完整变现资料包-${stamp}.zip`;
+  const suffix = crypto.randomBytes(8).toString("hex");
+  const zipFileName = `AcornCards-${project.slug}-完整变现资料包-${stamp}-${suffix}.zip`;
   const zipFullPath = path.join(bundleDir, zipFileName);
   const zipBuffer = buildZipBuffer(zipEntries);
-  fs.writeFileSync(zipFullPath, zipBuffer);
-
   const relativePath = path
     .relative(DATA_DIR, zipFullPath)
     .split(path.sep)
     .join("/");
 
-  const job = await prisma.exportJob.create({
-    data: {
-      projectId: project.id,
-      format: "bundle_zip",
-      status: "done",
-      outputPath: relativePath,
-    },
-  });
+  const file = await fs.promises.open(zipFullPath, "wx");
+  let job;
+  try {
+    await file.writeFile(zipBuffer).finally(() => file.close());
+    job = await prisma.exportJob.create({
+      data: {
+        projectId: project.id,
+        format: "bundle_zip",
+        status: "done",
+        outputPath: relativePath,
+      },
+    });
+  } catch (error) {
+    await fs.promises.rm(zipFullPath, { force: true });
+    throw error;
+  }
 
   return {
     jobId: job.id,
