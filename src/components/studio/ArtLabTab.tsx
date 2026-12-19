@@ -52,7 +52,7 @@ export function ArtLabTab({
 }: ArtLabTabProps) {
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl border border-cream-border bg-cream-card p-6 shadow-sm">
+      <section className="rounded-3xl border border-cream-border bg-cream-card p-4 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-acorn-brown">
@@ -64,12 +64,13 @@ export function ArtLabTab({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-2.5 py-1.5 text-xs">
+            <div role="group" aria-label="生图并发度" className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-cream-border bg-cream-paper px-2.5 py-1.5 text-xs">
               <span className="text-misty-gray">并发度</span>
               {([1, 2, 3] as const).map((level) => (
                 <button
                   key={level}
                   type="button"
+                  aria-pressed={batchConcurrency === level}
                   disabled={
                     startingBatch || (batchJob !== null && !batchJob.done)
                   }
@@ -173,7 +174,7 @@ export function ArtLabTab({
                 <span
                   key={item.cardId}
                   title={item.error || item.status}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                  className={`inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium [overflow-wrap:anywhere] ${
                     item.status === "done"
                       ? "bg-forest-green-soft text-forest-green"
                       : item.status === "failed"
@@ -234,7 +235,7 @@ export function ArtLabTab({
           请先在「词表与拼读」生成或添加词条，再来绘制绘本插画。
         </div>
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {cards.map((card, idx) => {
             const activeImg =
               card.images.find((img) => img.id === card.activeImageId) ??
@@ -242,10 +243,10 @@ export function ArtLabTab({
             return (
               <div
                 key={`art-${card.id}`}
-                className="rounded-3xl border border-cream-border bg-cream-card p-5 shadow-2xs"
+                className="min-w-0 rounded-3xl border border-cream-border bg-cream-card p-4 shadow-2xs sm:p-5"
               >
-                <div className="flex items-start gap-4">
-                  <div className="flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-cream-border bg-[#FAF3E2] p-2">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                  <div className="flex h-32 w-32 shrink-0 items-center justify-center self-center overflow-hidden rounded-2xl border border-cream-border bg-[#FAF3E2] p-2 sm:self-start">
                     {activeImg ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -261,8 +262,8 @@ export function ArtLabTab({
                     )}
                   </div>
 
-                  <div className="flex-1 space-y-2">
-                    <h3 className="font-phonics text-lg font-extrabold text-acorn-brown">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <h3 className="font-phonics text-lg font-extrabold text-acorn-brown [overflow-wrap:anywhere]">
                       #{idx + 1} {card.word}{" "}
                       <span className="font-zh text-sm font-semibold text-misty-gray">
                         {card.meaningZh}
@@ -271,6 +272,7 @@ export function ArtLabTab({
 
                     <textarea
                       rows={3}
+                      aria-label={`插画提示词 #${idx + 1} ${card.word}`}
                       value={card.imagePrompt}
                       onChange={(e) =>
                         onUpdateLocalCard(card.id, {
@@ -295,18 +297,19 @@ export function ArtLabTab({
                         {card.images.length > 0 ? "单张重绘" : "AI 生成插画"}
                       </button>
 
-                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 text-xs font-semibold text-acorn-brown hover:bg-cream-border/50">
+                      <label className="relative inline-flex cursor-pointer items-center gap-1 rounded-xl border border-cream-border bg-cream-paper px-3 py-1.5 text-xs font-semibold text-acorn-brown focus-within:ring-2 focus-within:ring-forest-green hover:bg-cream-border/50">
                         {uploadingCardId === card.id
                           ? "上传中..."
                           : "上传本地图"}
                         <input
                           type="file"
                           accept="image/png,image/jpeg,image/webp"
-                          className="hidden"
+                          aria-label={`上传本地图 #${idx + 1} ${card.word}`}
+                          className="sr-only"
                           disabled={uploadingCardId === card.id}
                           onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) onUploadImage(card.id, f);
+                            const file = e.target.files?.[0];
+                            if (file) onUploadImage(card.id, file);
                             e.target.value = "";
                           }}
                         />
@@ -328,6 +331,8 @@ export function ArtLabTab({
                         <button
                           key={img.id}
                           type="button"
+                          aria-label={`#${idx + 1} ${card.word} 插画版本 v${card.images.length - vIdx}`}
+                          aria-pressed={isSelected}
                           onClick={() => onSelectVersion(card.id, img.id)}
                           className={`relative h-12 w-12 overflow-hidden rounded-xl border-2 bg-[#FAF3E2] ${
                             isSelected

@@ -73,7 +73,28 @@ async function checkStudio(page: Page, projectId: string) {
       assert.deepEqual(clipped, [], "preview study content should fit within the card");
     }
   }
-  console.log("Passed: studio preview controls at 4 widths × 2 reading sizes and all three views with gallery.");
+  const cardCount = await picker.locator("option").count();
+  await page.getByRole("button", { name: /画风与生图/ }).click();
+  const prompts = page.getByRole("textbox", { name: /^插画提示词 #/ });
+  await prompts.first().waitFor();
+  assert.equal(await prompts.count(), cardCount);
+  for (const width of [320, 375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const large of [false, true]) {
+      await setReadingSize(page, large);
+      const context = `artwork ${width}px / large=${large}`;
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, context);
+      assert.ok(await prompts.evaluateAll((fields) => fields.every((field) => {
+        const box = field.getBoundingClientRect();
+        return box.width > 0 && box.left >= 0 && box.right <= window.innerWidth;
+      })), `${context}: prompt fields must fit`);
+    }
+  }
+  await prompts.first().focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  assert.ok(await page.getByLabel(/^上传本地图 #1 /).evaluate((field) => field === document.activeElement));
+  console.log("Passed: studio previews and artwork at 4 widths × 2 reading sizes, gallery and keyboard upload focus.");
 }
 
 async function checkStudyProgress(page: Page) {
