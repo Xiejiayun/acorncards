@@ -45,6 +45,35 @@ async function checkStudio(page: Page, projectId: string) {
   console.log("Passed: studio preview controls at 4 widths × 2 reading sizes and all three views with gallery.");
 }
 
+async function checkStudyProgress(page: Page) {
+  await page.getByRole("link", { name: "开始学习与复习" }).click();
+  const modes = page.getByRole("group", { name: "学习模式" });
+  const review = modes.getByRole("button", { name: "专注复习" });
+  const flashcards = modes.getByRole("button", { name: "翻卡点读" });
+  const quiz = modes.getByRole("button", { name: "听音找图闯关" });
+  const session = page.getByRole("region", { name: "专注复习" });
+  await review.click();
+  const word = await session.getByRole("heading").innerText();
+  await session.getByRole("button", { name: /^查看 .+ 的答案$/ }).click();
+  await session.getByRole("button", { name: /再练习 1/ }).click();
+  await session.locator('progress[value="1"]').waitFor();
+  await flashcards.click();
+  await session.waitFor({ state: "detached" });
+  if (await quiz.isEnabled()) {
+    await quiz.click();
+    const options = page.getByRole("group", { name: "听音选项" });
+    await options.getByRole("button", { name: word, exact: true }).click();
+    await page.getByText(/答对啦/).waitFor();
+    await flashcards.click();
+    await quiz.click();
+    await page.getByText(/^进度：2 \//).waitFor();
+    await page.getByText("🌰 1 颗", { exact: true }).waitFor();
+  }
+  await review.click();
+  await session.locator('progress[value="1"]').waitFor();
+  console.log("Passed: in-page learning progress across mode changes.");
+}
+
 // Read-only UI smoke check: does not submit forms or change application records.
 async function main() {
   const browser = await launchHeadlessBrowser();
@@ -77,7 +106,10 @@ async function main() {
     assert.equal(await page.getByLabel("学习场景", { exact: true }).inputValue(), "lifelong");
     await page.setViewportSize({ width: 375, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
-    if (process.env.SMOKE_PROJECT_ID) await checkStudio(page, process.env.SMOKE_PROJECT_ID);
+    if (process.env.SMOKE_PROJECT_ID) {
+      await checkStudio(page, process.env.SMOKE_PROJECT_ID);
+      await checkStudyProgress(page);
+    }
     assert.deepEqual(errors, [], "No uncaught browser errors");
     console.log("Passed: 6 learning paths × 3 widths × 2 reading sizes, profile form and browser errors.");
   } finally {

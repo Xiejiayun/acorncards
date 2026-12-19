@@ -11,9 +11,11 @@ import {
 } from "@/lib/vocab/reviewSession";
 
 export function ReviewSession({
+  active,
   cards,
   accent,
 }: {
+  active: boolean;
   cards: WordCardData[];
   accent: "US" | "UK";
 }) {
@@ -42,12 +44,14 @@ export function ReviewSession({
   );
 
   useEffect(() => {
+    if (!active) return;
     if (complete) completionHeading.current?.focus();
     else if (revealed) answerHeading.current?.focus();
     else revealButton.current?.focus();
-  }, [complete, revealed, session.position, session.round]);
+  }, [active, complete, revealed, session.position, session.round]);
 
   useEffect(() => {
+    if (!active) return;
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       if (
@@ -68,9 +72,7 @@ export function ReviewSession({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [revealed, complete, rate]);
-
-  useEffect(() => () => stopSpeech(), []);
+  }, [active, revealed, complete, rate]);
 
   function restart(onlyMissed: boolean) {
     stopSpeech();
@@ -82,6 +84,7 @@ export function ReviewSession({
     setRevealed(false);
   }
 
+  if (!active) return null;
   if (cards.length === 0)
     return <p className="p-8 text-center">添加词卡后，就可以开始专注复习。</p>;
 
@@ -246,7 +249,7 @@ export function ReviewSession({
         </div>
       ) : null}
       <p className="text-center text-sm leading-relaxed text-misty-gray">
-        本次进度仅保留在当前复习页面。空格查看答案，1 再练习，2 已掌握；也可用
+        切换模式会保留进度，刷新或离开学习页后重置。空格查看答案，1 再练习，2 已掌握；也可用
         Tab 选择按钮。
       </p>
     </section>
