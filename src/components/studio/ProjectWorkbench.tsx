@@ -342,14 +342,29 @@ export function ProjectWorkbench({
 
   async function handleGenerateVocab(e: React.FormEvent) {
     e.preventDefault();
+    if (generating) return;
+    if (replaceExisting) {
+      if (addingWord || savingCardIds.size || generatingCardId || uploadingCardId ||
+          startingBatch || (batchJob && !batchJob.done) || generatingAudio) {
+        setBanner({ tone: "error", text: "请等待词卡及素材处理完成后再覆盖词表。" });
+        return;
+      }
+      if (cards.length && !window.confirm(
+        `覆盖现有的 ${cards.length} 张词卡？原词卡、未保存的修改及关联的插画和配音将从项目中移除，无法撤销。`
+      )) {
+        setReplaceExisting(false);
+        return;
+      }
+    }
     setGenerating(true);
     setBanner(null);
 
     try {
-      const payload =
-        genMode === "custom"
-          ? { customWordsText, replaceExisting }
-          : { topic: genTopic, count: genCount, replaceExisting };
+      const payload = {
+        ...(genMode === "custom" ? { customWordsText } : { topic: genTopic, count: genCount }),
+        replaceExisting,
+        expectedCardIds: replaceExisting ? cards.map((card) => card.id) : undefined,
+      };
 
       const res = await fetch(`/api/projects/${project.id}/generate-vocab`, {
         method: "POST",
@@ -389,7 +404,7 @@ export function ProjectWorkbench({
       });
 
       if (genMode === "custom") {
-        setCustomWordsText("");
+        setCustomWordsText((current) => current === customWordsText ? "" : current);
       }
     } catch (err) {
       setBanner({
@@ -397,6 +412,7 @@ export function ProjectWorkbench({
         text: err instanceof Error ? err.message : "生成词表时出错",
       });
     } finally {
+      if (replaceExisting) setReplaceExisting(false);
       setGenerating(false);
     }
   }
@@ -675,6 +691,7 @@ export function ProjectWorkbench({
               <button
                 key={tab.id}
                 type="button"
+                disabled={generating && replaceExisting && !isActive}
                 onClick={() => setActiveTab(tab.id)}
                 aria-pressed={isActive}
                 className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left transition-all ${
