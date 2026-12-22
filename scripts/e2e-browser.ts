@@ -150,6 +150,33 @@ async function selectArtwork(page: Page) {
   console.log("Passed: stale selection, upload, batch and single generation rejected without losing the prompt draft.");
 }
 
+async function chooseCardBackground(page: Page, projectId: string) {
+  const picker = page.getByRole("group", { name: "词卡背景" });
+  await picker.getByRole("button", { name: "版式默认", pressed: true }).waitFor();
+  const previews = picker.locator("img");
+  await picker.scrollIntoViewIfNeeded();
+  assert.equal(await previews.count(), 3);
+  await previews.evaluateAll((images: HTMLImageElement[]) => Promise.all(images.map((image) => image.decode())));
+
+  for (const name of ["晴空纸鸢", "版式默认", "橡果林间"]) {
+    const [response] = await Promise.all([
+      page.waitForResponse((res) => res.request().method() === "PATCH" && new URL(res.url()).pathname === `/api/projects/${projectId}`),
+      picker.getByRole("button", { name }).click(),
+    ]);
+    assert.equal(response.status(), 200);
+    await picker.getByRole("button", { name, pressed: true }).waitFor();
+    if (name === "版式默认") assert.equal(await page.locator("[data-card-background]").count(), 0);
+  }
+  await page.reload();
+  await picker.getByRole("button", { name: "橡果林间", pressed: true }).waitFor();
+  await page.getByRole("tab", { name: "自由精调" }).click();
+  const preview = page.getByRole("group", { name: "当前词卡预览" });
+  const background = preview.locator('img[data-card-background="acorn-grove"]');
+  await background.scrollIntoViewIfNeeded();
+  await background.evaluate((image: HTMLImageElement) => image.decode());
+  assert.equal(await preview.getByRole("img", { name: "pear" }).count(), 1);
+}
+
 async function createDeck(page: Page) {
   await page.goto("/", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "新建自定义词卡项目" }).click();
@@ -193,7 +220,10 @@ async function createDeck(page: Page) {
   await selectArtwork(page);
   await page.reload();
   await page.getByRole("button", { name: "英音 UK", pressed: true }).waitFor();
+  await chooseCardBackground(page, project.id);
   await page.getByRole("link", { name: "开始学习与复习" }).click();
+  await page.getByRole("button", { name: "翻卡点读" }).click();
+  await page.locator('[data-word-card] img[data-card-background="acorn-grove"]').waitFor();
   await page.getByRole("button", { name: "专注复习" }).click();
   await page.getByRole("button", { name: "查看 pear 的答案" }).click();
   await page.getByRole("region", { name: "专注复习" }).getByText(meaning).waitFor();
@@ -313,12 +343,13 @@ async function checkCopy(page: Page, id: string) {
   assert.equal((await page.request.get(`/api/projects/${id}`)).status(), 404);
   await copy.click();
   await page.getByRole("button", { name: "英音 UK", pressed: true }).waitFor();
+  await page.getByRole("button", { name: "橡果林间", pressed: true }).waitFor();
   await page.getByRole("button", { name: /画风与生图/ }).click();
   const selected = page.getByRole("button", { name: "#1 pear 插画版本 v1", pressed: true });
   await selected.waitFor();
   await selected.locator("img").evaluate((image: HTMLImageElement) => image.decode());
   await page.getByRole("button", { name: "#1 pear 插画版本 v2", pressed: false }).waitFor();
-  console.log("Passed: duplicate retained artwork and accent after original deletion and reload.");
+  console.log("Passed: duplicate retained artwork, background and accent after original deletion and reload.");
   return project.id as string;
 }
 
@@ -333,10 +364,11 @@ async function checkRenderPages(page: Page) {
   const { project: { cards } } = await source.json();
   assert.ok(cards.length > 4, "Need multiple printed sheets");
   const sheets = Math.ceil(cards.length / 4);
+  const duplex = `pdf/${project.id}?mode=duplex&template=editorial&background=shell-bay`;
   const views = [
     [`xhs/${cards[0].id}`, "xhs-card-root", "[data-word-card]", 1],
     [`pdf/${project.id}`, "pdf-sheets-root", "> section", sheets],
-    [`pdf/${project.id}?mode=duplex`, "pdf-sheets-root", "> section", sheets * 2],
+    [duplex, "pdf-sheets-root", "> section", sheets * 2],
     [`xhs-batch/${project.id}`, "xhs-batch-root", "[data-batch-card-id]", cards.length],
     [`cover/${project.id}`, "cover-batch-root", "[data-cover-card]", 2],
     [`worksheet/${project.id}`, "worksheet-root", "> section", Math.ceil(cards.length / 6) + 1],
@@ -357,6 +389,13 @@ async function checkRenderPages(page: Page) {
         assert.equal(response?.status(), 200, route);
         assert.ok((await response.text()).includes(`id="${root}"`), `Missing server-rendered ${root}`);
         assert.equal(await page.locator(`#${root} ${items}`).count(), count, route);
+        if (route === duplex) {
+          const backgrounds = page.locator('img[data-card-background="shell-bay"]');
+          assert.equal(await backgrounds.count(), cards.length * 2, route);
+          await backgrounds.evaluateAll((images: HTMLImageElement[]) => Promise.all(images.map((image) => image.decode())));
+        } else {
+          assert.equal(await page.locator("[data-card-background]").count(), 0, route);
+        }
       }
     }
   } finally {

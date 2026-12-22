@@ -1,4 +1,5 @@
 import React from "react";
+import Image from "next/image";
 import {
   AcornIcon,
   BotanicalCorner,
@@ -6,6 +7,7 @@ import {
   StorybookSparkle,
 } from "@/components/cards/AcornEmblem";
 import type {
+  CardBackgroundId,
   CardPaletteOption,
   CardTemplateId,
 } from "@/lib/theme/cardTemplates";
@@ -83,6 +85,26 @@ export function getTemplateSurfaceStyle(
         backgroundImage: `radial-gradient(circle at 50% 28%, ${palette.cardBg}E8 0%, transparent 62%), radial-gradient(circle at 10% 8%, ${palette.paperAlt}85 0%, transparent 42%), radial-gradient(circle at 92% 90%, ${palette.secondarySoft}95 0%, transparent 46%)`,
       };
   }
+}
+
+export function CardBackground({ background, variant }: {
+  background: CardBackgroundId;
+  variant: FrameContext["variant"];
+}) {
+  if (background === "none") return null;
+
+  return (
+    <Image
+      data-card-background={background}
+      src={`/card-backgrounds/${background}.webp`}
+      alt=""
+      fill
+      unoptimized
+      draggable={false}
+      loading={variant === "preview" ? "lazy" : "eager"}
+      className="pointer-events-none -z-10 object-cover opacity-80 mix-blend-multiply"
+    />
+  );
 }
 
 export function CardBackdropDecor({ ctx }: { ctx: FrameContext }) {
@@ -529,8 +551,8 @@ export function CardTopHeader({ ctx }: { ctx: FrameContext }) {
   if (template === "chalkboard-class") {
     return (
       <header
-        style={{ color: "#FAF8F2" }}
-        className={`relative z-10 flex items-center justify-between gap-2 ${
+        style={{ backgroundColor: palette.primary, color: "#FAF8F2" }}
+        className={`relative z-10 flex items-center justify-between gap-2 rounded-lg ${
           isXhs ? "px-4 py-1" : isPdf ? "px-2 py-0.5" : "px-3 py-0.5"
         }`}
       >

@@ -38,11 +38,22 @@ export const CARD_PALETTE_IDS = [
 
 export type CardPaletteId = (typeof CARD_PALETTE_IDS)[number];
 
+export const CARD_BACKGROUND_IDS = ["none", "acorn-grove", "shell-bay", "kite-sky"] as const;
+export type CardBackgroundId = (typeof CARD_BACKGROUND_IDS)[number];
+
+export const CARD_BACKGROUND_NAMES: Record<CardBackgroundId, string> = {
+  none: "版式默认",
+  "acorn-grove": "橡果林间",
+  "shell-bay": "浅海拾贝",
+  "kite-sky": "晴空纸鸢",
+};
+
 export type CardFontScale = "compact" | "standard" | "large";
 
 export interface CardDesignConfig {
   template: CardTemplateId;
   palette: CardPaletteId;
+  background: CardBackgroundId;
   showSoundCues: boolean;
   showLetterStamp: boolean;
   showIpa: boolean;
@@ -55,6 +66,7 @@ export interface CardDesignConfig {
 export const DEFAULT_CARD_DESIGN: CardDesignConfig = {
   template: "storybook",
   palette: "acorn-warm",
+  background: "none",
   showSoundCues: true,
   showLetterStamp: true,
   showIpa: true,
@@ -503,6 +515,10 @@ export function normalizeCardPalette(raw?: string | null): CardPaletteId {
   return "acorn-warm";
 }
 
+function normalizeCardBackground(raw?: string | null): CardBackgroundId {
+  return CARD_BACKGROUND_IDS.find((id) => id === raw) ?? DEFAULT_CARD_DESIGN.background;
+}
+
 export function getCardTemplate(id?: string | null): CardTemplateOption {
   const normalized = normalizeCardTemplate(id);
   return CARD_TEMPLATE_MAP.get(normalized) ?? CARD_TEMPLATES[0];
@@ -524,6 +540,7 @@ export function normalizeCardDesign(
   return {
     template: normalizeCardTemplate(partial?.template),
     palette: normalizeCardPalette(partial?.palette),
+    background: normalizeCardBackground(partial?.background),
     showSoundCues: partial?.showSoundCues ?? DEFAULT_CARD_DESIGN.showSoundCues,
     showLetterStamp:
       partial?.showLetterStamp ?? DEFAULT_CARD_DESIGN.showLetterStamp,
@@ -539,6 +556,7 @@ export function designConfigToQueryString(config: CardDesignConfig): string {
   const qs = new URLSearchParams();
   qs.set("template", config.template);
   qs.set("palette", config.palette);
+  qs.set("background", config.background);
   qs.set("soundCues", config.showSoundCues ? "1" : "0");
   qs.set("letterStamp", config.showLetterStamp ? "1" : "0");
   qs.set("ipa", config.showIpa ? "1" : "0");
@@ -566,6 +584,7 @@ export function parseDesignFromSearchParams(
     palette: searchParams.palette
       ? normalizeCardPalette(searchParams.palette)
       : base.palette,
+    background: normalizeCardBackground(searchParams.background ?? base.background),
     showSoundCues: parseBool(searchParams.soundCues, base.showSoundCues),
     showLetterStamp: parseBool(searchParams.letterStamp, base.showLetterStamp),
     showIpa: parseBool(searchParams.ipa, base.showIpa),

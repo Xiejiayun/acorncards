@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Image from "next/image";
 import {
   Check,
   ChevronLeft,
@@ -26,6 +27,8 @@ import {
   type AgeCardCandidate,
 } from "@/lib/theme/ageCardCandidates";
 import {
+  CARD_BACKGROUND_IDS,
+  CARD_BACKGROUND_NAMES,
   CARD_PALETTES,
   CARD_TEMPLATES,
   TEMPLATE_COLLECTIONS,
@@ -83,8 +86,11 @@ export function CardDesignStudio({
 
   const activeProfile = getLearningProfile(activeProfileId);
   const ageCandidates = useMemo(
-    () => getCandidatesForProfile(activeProfileId),
-    [activeProfileId]
+    () => getCandidatesForProfile(activeProfileId).map((candidate) => ({
+      ...candidate,
+      design: { ...candidate.design, background: design.background },
+    })),
+    [activeProfileId, design.background]
   );
   const matchedCandidate = useMemo(
     () => findMatchingCandidate(activeProfileId, design),
@@ -298,6 +304,47 @@ export function CardDesignStudio({
             1242×1656 原画
             <ExternalLink className="h-3 w-3" />
           </a>}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-cream-border bg-cream-card/90 px-4 py-3">
+        <div>
+          <h3 className="text-sm font-bold text-ink-brown">词卡背景</h3>
+          <p className="mt-1 text-xs text-misty-gray">
+            {design.template === "high-contrast"
+              ? "当前高对比版式保持白底，切换版式后显示所选背景。"
+              : "应用到整套词卡，保留每张卡的插画。"}
+          </p>
+        </div>
+        <div role="group" aria-label="词卡背景" className="grid min-w-0 flex-1 basis-[38rem] grid-cols-2 gap-2 md:max-w-2xl md:grid-cols-4">
+          {CARD_BACKGROUND_IDS.map((id) => {
+            const selected = design.background === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => patchDesign({ background: id })}
+                className={`flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl border p-2 text-xs font-semibold transition-colors min-[440px]:flex-row ${
+                  selected
+                    ? "border-forest-green bg-forest-green-soft text-forest-green ring-1 ring-forest-green"
+                    : "border-cream-border bg-cream-card text-ink-brown hover:border-forest-green/50"
+                }`}
+              >
+                <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-cream-border bg-cream-paper">
+                  {id !== "none" ? (
+                    <Image src={`/card-backgrounds/${id}-thumb.webp`} alt="" width={44} height={44} className="h-full w-full rounded-lg" />
+                  ) : (
+                    <Layers aria-hidden="true" className="h-4 w-4 text-acorn-brown" />
+                  )}
+                  {selected && (
+                    <Check aria-hidden="true" className="absolute -right-1 -bottom-1 h-4 w-4 rounded-full bg-forest-green p-0.5 text-white" />
+                  )}
+                </span>
+                {CARD_BACKGROUND_NAMES[id]}
+              </button>
+            );
+          })}
         </div>
       </div>
 

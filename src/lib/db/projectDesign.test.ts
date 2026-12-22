@@ -175,6 +175,17 @@ describe("Project design persistence", () => {
     expect((await read()).cardTemplate).toBe("meadow");
   });
 
+  it("saves a named background across template edits, rejects unknown artwork and allows a reset", async () => {
+    const { id, patch } = await fixture();
+    expect((await getProjectDesignConfig(id)).background).toBe("none");
+    expect((await patch({ cardDesign: { background: "kite-sky" } })).status).toBe(200);
+    expect((await patch({ cardDesign: { template: "high-contrast" } })).status).toBe(200);
+    expect((await patch({ cardDesign: { background: "missing-art" } })).status).toBe(400);
+    expect(await getProjectDesignConfig(id)).toMatchObject({ template: "high-contrast", background: "kite-sky" });
+    expect((await patch({ cardDesign: { background: "none" } })).status).toBe(200);
+    expect((await getProjectDesignConfig(id)).background).toBe("none");
+  });
+
   it("keeps both changes from concurrent partial design saves", async () => {
     const { id, patch } = await fixture();
     const responses = await Promise.all([

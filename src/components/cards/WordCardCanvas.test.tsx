@@ -2,7 +2,12 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { WordCardCanvas, type WordCardData } from "./WordCardCanvas";
-import type { CardTemplateId } from "@/lib/theme/cardTemplates";
+import {
+  designConfigToQueryString,
+  normalizeCardDesign,
+  parseDesignFromSearchParams,
+  type CardTemplateId,
+} from "@/lib/theme/cardTemplates";
 
 const card: WordCardData = {
   id: "sample", word: "opportunity", phoneticUS: "/ˌɑːpərˈtuːnəti/", phoneticUK: "/ˌɒpəˈtjuːnəti/",
@@ -24,6 +29,44 @@ const newIllustratedTemplates: CardTemplateId[] = [
   "picture-stamp",
   "chalkboard-class",
 ];
+
+describe("word card backgrounds", () => {
+  const props = { card, topic: "Work", accent: "UK", watermarkText: "Cards" } as const;
+
+  it.each(["storybook", "editorial"] as const)("keeps the %s backdrop separate from the study content on both sides", (template) => {
+    const design = { template, background: "acorn-grove" } as const;
+    for (const variant of ["preview", "xhs", "pdf"] as const) {
+      for (const face of ["front", "back", "full"] as const) {
+        const html = renderToStaticMarkup(<WordCardCanvas {...props} card={{ ...card, imageUrl: "/apple.png" }} design={design} variant={variant} face={face} />);
+        const backdrop = html.match(/<img [^>]*data-card-background="acorn-grove"[^>]*>/g);
+        expect(backdrop).toHaveLength(1);
+        expect(backdrop![0]).toContain('alt=""');
+        expect(backdrop![0]).toContain('src="/card-backgrounds/acorn-grove.webp"');
+        expect(backdrop![0]).toContain(`loading="${variant === "preview" ? "lazy" : "eager"}"`);
+        if (template === "storybook" && face !== "back") expect(html).toContain('src="/apple.png"');
+        if (face !== "front") expect(html).toContain(card.meaningZh);
+      }
+    }
+  });
+
+  it("keeps legacy cards and high-contrast cards free of background images", () => {
+    expect(renderToStaticMarkup(<WordCardCanvas {...props} />)).not.toContain("/card-backgrounds/");
+    const clear = renderToStaticMarkup(<WordCardCanvas {...props} design={{ template: "high-contrast", background: "shell-bay" }} />);
+    expect(clear).not.toContain("/card-backgrounds/");
+    expect(clear).toContain("background-color:#FFFFFF");
+  });
+
+  it("round-trips a background, including an explicit reset over an existing selection", () => {
+    const saved = normalizeCardDesign({ background: "kite-sky" });
+    const query = (background: "none" | "shell-bay") => Object.fromEntries(
+      new URLSearchParams(designConfigToQueryString({ ...saved, background }))
+    );
+    expect(parseDesignFromSearchParams({}, saved).background).toBe("kite-sky");
+    expect(parseDesignFromSearchParams(query("none"), saved).background).toBe("none");
+    expect(parseDesignFromSearchParams(query("shell-bay"), saved).background).toBe("shell-bay");
+    expect(parseDesignFromSearchParams({ background: "unknown" }, saved).background).toBe("none");
+  });
+});
 
 describe("text-first cards and print faces", () => {
   it.each(["storybook", "editorial"] as const)("scales %s only inside interactive previews", (template) => {

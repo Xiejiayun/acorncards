@@ -6,6 +6,7 @@ import { IpaBadge } from "@/components/cards/IpaBadge";
 import { TextCardCanvas } from "@/components/cards/TextCardCanvas";
 import {
   CardBackdropDecor,
+  CardBackground,
   CardIllustrationStage,
   CardTopHeader,
   getTemplateSurfaceStyle,
@@ -173,7 +174,7 @@ export const WordCardCanvas = React.memo(function WordCardCanvas({
         ...getTemplateSurfaceStyle(tpl, palette, isXhs),
         color: palette.ink,
       }}
-      className={`relative flex flex-col justify-between overflow-hidden select-none ${
+      className={`relative isolate flex flex-col justify-between overflow-hidden select-none ${
         isXhs
           ? "p-6"
           : isPdf
@@ -181,7 +182,11 @@ export const WordCardCanvas = React.memo(function WordCardCanvas({
             : "rounded-[28px] border border-[#E5D6BE] p-4 shadow-[0_12px_30px_rgba(107,78,61,0.1)]"
       }`}
     >
-      <CardBackdropDecor ctx={frameCtx} />
+      {cfg.background === "none" ? (
+        <CardBackdropDecor ctx={frameCtx} />
+      ) : (
+        <CardBackground background={cfg.background} variant={variant} />
+      )}
       <CardTopHeader ctx={frameCtx} />
 
       {/* MAIN CONTENT BY FACE MODE */}
@@ -288,13 +293,13 @@ export const WordCardCanvas = React.memo(function WordCardCanvas({
       ) : (
         /* FULL FLASHCARD */
         <div
-          className={`relative z-10 flex flex-1 flex-col items-center justify-between ${
+          className={`relative z-10 flex min-h-0 flex-1 flex-col items-center justify-between ${
             isXhs ? "px-3 py-2" : isPdf ? "px-1 py-1" : "px-1.5 py-1.5"
           }`}
         >
           {/* ILLUSTRATION STAGE */}
           <div
-            className={`relative flex w-full items-center justify-center ${
+            className={`relative flex min-h-0 w-full items-center justify-center ${
               isXhs ? "h-[334px]" : isPdf ? "h-[45%]" : "h-[46%]"
             }`}
           >
