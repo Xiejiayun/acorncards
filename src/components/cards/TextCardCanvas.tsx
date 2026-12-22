@@ -1,4 +1,5 @@
 import React from "react";
+import { CardBackground } from "@/components/cards/CardFrames";
 import type { WordCardCanvasProps } from "@/components/cards/WordCardCanvas";
 import {
   getCardPalette,
@@ -26,6 +27,9 @@ export const TextCardCanvas = React.memo(function TextCardCanvas({
   const isExecutive = tpl === "executive-brief";
   const isBoarding = tpl === "boarding-pass";
   const isZen = tpl === "zen-serif";
+  const inset = variant === "xhs" ? 32 : variant === "pdf" ? 14 : 20;
+  const background = isClear ? "none" : config.background;
+  const footerAlign = background === "shell-bay" || background === "kite-sky" ? "end" : undefined;
 
   // High-contrast template intentionally fixes its palette so every color choice stays legible.
   const palette = getCardPalette(isClear ? "graphite" : config.palette);
@@ -152,12 +156,14 @@ export const TextCardCanvas = React.memo(function TextCardCanvas({
         backgroundRepeat: isExecutive ? "no-repeat" : undefined,
         borderColor: isClear ? "#111111" : palette.border,
         borderWidth: isClear ? 2 : 1,
-        padding: variant === "xhs" ? 32 : variant === "pdf" ? 14 : 20,
+        paddingBlock: inset,
+        paddingInline: background === "none" ? inset : "7.5%",
         borderRadius:
           variant === "preview" ? (isTravel || isBoarding ? 24 : 18) : 0,
       }}
-      className="relative flex min-w-0 flex-col overflow-hidden border-solid shadow-sm"
+      className="relative isolate flex min-w-0 flex-col overflow-hidden border-solid shadow-sm"
     >
+      <CardBackground background={background} variant={variant} />
       {/* Boarding Pass perforated divider notches */}
       {isBoarding && !front && (
         <>
@@ -217,6 +223,7 @@ export const TextCardCanvas = React.memo(function TextCardCanvas({
             <aside
               style={{
                 borderRight: `2px solid ${palette.primary}38`,
+                paddingTop: background === "acorn-grove" ? "16cqw" : undefined,
                 paddingRight: "3cqw",
                 gap: "2.5cqw",
               }}
@@ -328,7 +335,7 @@ export const TextCardCanvas = React.memo(function TextCardCanvas({
               paddingTop: "2.2cqw",
             }}
           >
-            <p style={labelStyle}>SUMMARY · 一句话造句</p>
+            <p style={{ ...labelStyle, textAlign: footerAlign }}>SUMMARY · 一句话造句</p>
           </div>
         </div>
       ) : (
@@ -513,6 +520,7 @@ export const TextCardCanvas = React.memo(function TextCardCanvas({
         <footer
           style={{
             fontSize: "2.5cqw",
+            textAlign: footerAlign,
             color: palette.primary,
             paddingTop: "3cqw",
             marginTop: "2cqw",

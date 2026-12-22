@@ -158,6 +158,28 @@ button:disabled {
   zoom: clamp(0.25, 100cqi / 380px, 1);
 }
 
+[data-card-background="acorn-grove"] ~ header {
+  margin-inline-start: 32%;
+}
+
+[data-card-background="shell-bay"] ~ header {
+  margin-inline-end: 33%;
+}
+
+[data-card-background="kite-sky"] ~ header {
+  margin-inline-end: 11%;
+}
+
+[data-card-background] ~ header > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-card-background] ~ header > :nth-child(2) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 @supports not (zoom: calc(1cqi / 1px)) {
   .cover-card-preview > [data-cover-card] { zoom: 0.4; }
   @container (min-width: 320px) {

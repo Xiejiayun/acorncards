@@ -241,9 +241,17 @@ describe("export content cache", () => {
     expect(changedDesign.cached).toBe(false);
     expect(changedDesign.outputDir).not.toBe(first.outputDir);
 
+    await saveProjectDesignConfig(project.id, { background: "shell-bay" });
+    const changedBackground = await render(params);
+    expect(changedBackground.cached).toBe(false);
+    expect(changedBackground.outputDir).not.toBe(changedDesign.outputDir);
+    const reset = await render({ ...params, designQuery: "background=none" });
+    expect(reset.outputDir).toBe(changedDesign.outputDir);
+
     await prisma.cardItem.update({ where: { id: project.cards[0].id }, data: { ipaVerified: false } });
     const changedVerification = await render(params);
     expect(changedVerification.cached).toBe(false);
+    expect(changedVerification.outputDir).not.toBe(changedBackground.outputDir);
     expect(changedVerification.outputDir).not.toBe(changedDesign.outputDir);
 
     const ordered = await render({ ...params, designQuery: "ipa=1&palette=sky-cloud" });
